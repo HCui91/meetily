@@ -135,6 +135,14 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
+        super::openai_compatible_provider::PROVIDER_ID => {
+            info!("🔍 Checking OpenAI-compatible transcription server...");
+            let config = super::openai_compatible_provider::load_ready_config(app)?;
+            let provider = super::OpenAICompatibleProvider::new(config)?;
+            provider.check_reachable().await?;
+            info!("✅ OpenAI-compatible transcription server is reachable");
+            Ok(())
+        }
         other => {
             warn!("❌ Unsupported transcription provider for local recording: {}", other);
             Err(format!(
@@ -211,6 +219,12 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                     Err("Parakeet engine not initialized. This should not happen after validation.".to_string())
                 }
             }
+        }
+        super::openai_compatible_provider::PROVIDER_ID => {
+            info!("🌐 Using OpenAI-compatible transcription server");
+            let config = super::openai_compatible_provider::load_ready_config(app)?;
+            let provider = super::OpenAICompatibleProvider::new(config)?;
+            Ok(TranscriptionEngine::Provider(Arc::new(provider)))
         }
         "localWhisper" | _ => {
             info!("🎤 Initializing Whisper transcription engine");

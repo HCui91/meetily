@@ -21,6 +21,17 @@ const PROVIDER_COMMANDS: Record<string, ProviderCommands> = {
   },
 };
 
+/** Provider id of an OpenAI-compatible transcription server (LAN or custom). */
+export const OPENAI_COMPATIBLE_PROVIDER = 'openaiCompatible';
+
+/**
+ * Server-hosted providers have no local model to download. The Rust start
+ * command checks that the server is reachable before recording.
+ */
+export function isRemoteProvider(provider: string): boolean {
+  return provider === OPENAI_COMPATIBLE_PROVIDER;
+}
+
 export function getProviderCommands(provider: string): ProviderCommands | null {
   return PROVIDER_COMMANDS[provider] ?? null;
 }
