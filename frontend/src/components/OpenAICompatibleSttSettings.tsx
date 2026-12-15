@@ -92,7 +92,7 @@ export function OpenAICompatibleSttSettings({ isActive, onSaved }: OpenAICompati
   return (
     <div className="mt-6 space-y-4 mx-1">
       <p className="text-sm text-gray-600">
-        Speech is sent to this server as 16 kHz WAV while you record. Retranscribe and import still use local models.
+        Speech is sent to this server as 16 kHz WAV while you record. Retranscribe and import can also use it.
         {isActive && <span className="ml-1 font-medium text-green-700">In use.</span>}
       </p>
 

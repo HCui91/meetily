@@ -120,6 +120,16 @@ pub fn load_ready_config<R: Runtime>(
         .normalized()
 }
 
+/// Build the provider from saved settings and check that the server answers.
+/// Used before recording and before retranscribe/import batch jobs.
+pub async fn ready_provider<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<OpenAICompatibleProvider, String> {
+    let provider = OpenAICompatibleProvider::new(load_ready_config(app)?)?;
+    provider.check_reachable().await?;
+    Ok(provider)
+}
+
 // ============================================================================
 // WAV ENCODING
 // ============================================================================

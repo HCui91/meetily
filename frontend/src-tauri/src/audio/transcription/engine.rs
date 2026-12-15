@@ -137,9 +137,7 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
         }
         super::openai_compatible_provider::PROVIDER_ID => {
             info!("🔍 Checking OpenAI-compatible transcription server...");
-            let config = super::openai_compatible_provider::load_ready_config(app)?;
-            let provider = super::OpenAICompatibleProvider::new(config)?;
-            provider.check_reachable().await?;
+            super::openai_compatible_provider::ready_provider(app).await?;
             info!("✅ OpenAI-compatible transcription server is reachable");
             Ok(())
         }
