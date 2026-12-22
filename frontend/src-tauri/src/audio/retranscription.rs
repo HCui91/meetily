@@ -141,7 +141,7 @@ pub async fn start_retranscription<R: Runtime>(
 /// Tries common names first, then scans for any file with an audio extension
 fn find_audio_file(folder: &Path) -> Result<PathBuf> {
     let candidates = [
-        "audio.mp4", "audio.m4a", "audio.wav", "audio.mp3",
+        "audio.opus", "audio.mp4", "audio.m4a", "audio.wav", "audio.mp3",
         "audio.flac", "audio.ogg", "recording.mp4",
         "audio.mkv", "audio.webm", "audio.wma",
     ];
@@ -477,7 +477,7 @@ async fn run_retranscription<R: Runtime>(
     let audio_filename = audio_path
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("audio.mp4")
+        .unwrap_or(super::constants::RECORDING_FILE_NAME)
         .to_string();
 
     if let Err(e) = write_retranscription_metadata(
@@ -981,6 +981,16 @@ mod tests {
         std::fs::write(dir.path().join("audio.mp4"), b"fake").unwrap();
         let found = find_audio_file(dir.path()).unwrap();
         assert_eq!(found.file_name().unwrap(), "audio.mp4");
+    }
+
+    #[test]
+    fn test_find_audio_file_prefers_opus_recording() {
+        let dir = tempfile::tempdir().unwrap();
+
+        std::fs::write(dir.path().join("audio.mp4"), b"fake").unwrap();
+        std::fs::write(dir.path().join("audio.opus"), b"fake").unwrap();
+        let found = find_audio_file(dir.path()).unwrap();
+        assert_eq!(found.file_name().unwrap(), "audio.opus");
     }
 
     #[test]

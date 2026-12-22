@@ -1,6 +1,6 @@
 // Audio file decoder for retranscription feature
 // Uses Symphonia to decode MP4/AAC audio files, with ffmpeg fallback for
-// formats Symphonia can't handle (MKV, WebM, WMA)
+// formats Symphonia can't handle (Opus, MKV, WebM, WMA)
 
 use anyhow::{anyhow, Result};
 use log::{debug, error, info, warn};
@@ -19,8 +19,9 @@ use symphonia::core::probe::Hint;
 use super::audio_processing::{audio_to_mono, resample, resample_audio};
 use super::ffmpeg::find_ffmpeg_path;
 
-/// Extensions requiring ffmpeg pre-conversion (Symphonia lacks these demuxers/codecs)
-const FFMPEG_ONLY_EXTENSIONS: &[&str] = &["mkv", "webm", "wma"];
+/// Extensions requiring ffmpeg pre-conversion (Symphonia lacks these demuxers/codecs).
+/// Symphonia can read Ogg but has no Opus decoder.
+const FFMPEG_ONLY_EXTENSIONS: &[&str] = &["opus", "mkv", "webm", "wma"];
 
 /// Progress callback for long-running operations
 /// Returns current progress (0-100) and a message
@@ -400,7 +401,7 @@ pub fn decode_audio_file_with_progress(
 ) -> Result<DecodedAudio> {
     info!("Decoding audio file: {}", path.display());
 
-    // FFmpeg pre-conversion for unsupported formats (MKV, WebM, WMA).
+    // FFmpeg pre-conversion for unsupported formats (Opus, MKV, WebM, WMA).
     // If the file is in a format Symphonia can't decode, use ffmpeg to convert
     // it to a temporary WAV file first, then decode the WAV with Symphonia.
     // The _temp_wav_guard keeps the temp file alive until decoding completes,
@@ -851,6 +852,7 @@ mod tests {
         assert!(needs_ffmpeg_conversion(Path::new("video.mkv")));
         assert!(needs_ffmpeg_conversion(Path::new("audio.webm")));
         assert!(needs_ffmpeg_conversion(Path::new("audio.wma")));
+        assert!(needs_ffmpeg_conversion(Path::new("audio.opus")));
         // Case insensitive
         assert!(needs_ffmpeg_conversion(Path::new("meeting.MKV")));
         assert!(needs_ffmpeg_conversion(Path::new("audio.WMA")));

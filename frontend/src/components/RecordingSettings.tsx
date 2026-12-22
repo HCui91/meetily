@@ -26,7 +26,7 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   const [preferences, setPreferences] = useState<RecordingPreferences>({
     save_folder: '',
     auto_save: true,
-    file_format: 'mp4',
+    file_format: 'opus',
     device_selection_version: [1, 1],
     preferred_mic_device: null,
     preferred_system_device: null
@@ -215,10 +215,10 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
 
           <div className="p-4 border rounded-lg bg-blue-50">
             <div className="text-sm text-blue-800">
-              <strong>File Format:</strong> {preferences.file_format.toUpperCase()} files
+              <strong>File Format:</strong> Opus, 32 kbps mono (about 14 MB per hour)
             </div>
             <div className="text-xs text-blue-600 mt-1">
-              Recordings are saved with timestamp: recording_YYYYMMDD_HHMMSS.{preferences.file_format}
+              Each meeting folder holds its recording as audio.opus. Play it with VLC, IINA or a web browser.
             </div>
           </div>
         </div>

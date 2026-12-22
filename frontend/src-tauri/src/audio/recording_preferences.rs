@@ -37,7 +37,7 @@ impl Default for RecordingPreferences {
         Self {
             save_folder: get_default_recordings_folder(),
             auto_save: true,
-            file_format: "mp4".to_string(),
+            file_format: super::constants::RECORDING_EXTENSION.to_string(),
             device_selection_version: [1; 2],
             unresolved_devices: [false; 2],
             migrated_from: [None, None],
