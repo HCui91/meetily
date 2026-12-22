@@ -3,7 +3,7 @@ import { Globe } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
-import { COHERE_LANGUAGES } from '@/constants/languages';
+import { getLocalAsrLanguages } from '@/lib/local-asr';
 
 export interface Language {
   code: string;
@@ -119,7 +119,7 @@ interface LanguageSelectionProps {
   selectedLanguage: string;
   onLanguageChange: (language: string) => void;
   disabled?: boolean;
-  provider?: 'localWhisper' | 'parakeet' | 'cohere' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
+  provider?: 'localWhisper' | 'parakeet' | 'cohere' | 'qwen' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
 }
 
 export function LanguageSelection({
@@ -136,9 +136,9 @@ export function LanguageSelection({
   const isCohere = provider === 'cohere';
   const availableLanguages = isParakeet
     ? LANGUAGES.filter(lang => lang.code === 'auto' || lang.code === 'auto-translate')
-    : isCohere
-      ? LANGUAGES.filter(lang => lang.code === 'auto' || COHERE_LANGUAGES.includes(lang.code))
-      : LANGUAGES;
+    : getLocalAsrLanguages(provider) ?? LANGUAGES;
+  // The saved language can come from another model.
+  const isUnsupported = !isParakeet && !availableLanguages.some(lang => lang.code === selectedLanguage);
 
   const handleLanguageChange = async (languageCode: string) => {
     setSaving(true);
@@ -149,7 +149,7 @@ export function LanguageSelection({
       console.log('Language preference saved:', languageCode);
 
       // Track language selection analytics
-      const selectedLang = LANGUAGES.find(lang => lang.code === languageCode);
+      const selectedLang = availableLanguages.find(lang => lang.code === languageCode);
       await Analytics.track('language_selected', {
         language_code: languageCode,
         language_name: selectedLang?.name || 'Unknown',
@@ -173,9 +173,9 @@ export function LanguageSelection({
   };
 
   // Find the selected language name for display
-  const selectedLanguageName = LANGUAGES.find(
+  const selectedLanguageName = [...availableLanguages, ...LANGUAGES].find(
     lang => lang.code === selectedLanguage
-  )?.name || 'Auto Detect (Original Language)';
+  )?.name || (isUnsupported && selectedLanguage) || 'Auto Detect (Original Language)';
 
   return (
     <div className="space-y-4">
@@ -193,6 +193,11 @@ export function LanguageSelection({
           disabled={disabled || saving}
           className="w-full px-3 py-2 text-sm bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
         >
+          {isUnsupported && (
+            <option value={selectedLanguage} disabled>
+              {selectedLanguageName} (not supported by this model)
+            </option>
+          )}
           {availableLanguages.map((language) => (
             <option key={language.code} value={language.code}>
               {language.name}
@@ -226,13 +231,16 @@ export function LanguageSelection({
               <p className="mt-1">For best accuracy, select your specific language (e.g., English, Spanish, etc.)</p>
             </div>
           )}
-          {selectedLanguage === 'auto-translate' && !isCohere && (
+          {selectedLanguage === 'auto-translate' && !isUnsupported && (
             <div className="p-2 bg-blue-50 border border-blue-200 rounded text-blue-800">
               <p className="font-medium">🌐 Translation Mode Active</p>
               <p className="mt-1">All audio will be automatically translated to English. Best for multilingual meetings where you need English output.</p>
             </div>
           )}
-          {selectedLanguage !== 'auto' && selectedLanguage !== 'auto-translate' && (
+          {isUnsupported && (
+            <p className="text-red-700">This model does not support your saved language. Choose another one.</p>
+          )}
+          {!isUnsupported && selectedLanguage !== 'auto' && selectedLanguage !== 'auto-translate' && (
             <p className="text-gray-600">
               Transcription will be optimized for <strong>{selectedLanguageName}</strong>
             </p>

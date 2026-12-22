@@ -52,7 +52,7 @@ pub mod anthropic;
 pub mod groq;
 pub mod openrouter;
 pub mod parakeet_engine;
-pub mod cohere_engine;
+pub mod local_asr;
 pub mod state;
 pub mod summary;
 pub mod tray;
@@ -664,7 +664,7 @@ pub fn run() {
                 }
             });
 
-            cohere_engine::commands::set_models_directory(_app.handle());
+            local_asr::commands::set_models_directory(_app.handle());
 
             // Set Parakeet models directory
             parakeet_engine::commands::set_models_directory(&_app.handle());
@@ -788,12 +788,12 @@ pub fn run() {
             parakeet_engine::commands::parakeet_cancel_download,
             parakeet_engine::commands::parakeet_delete_corrupted_model,
             parakeet_engine::commands::open_parakeet_models_folder,
-            cohere_engine::commands::cohere_init,
-            cohere_engine::commands::cohere_get_available_models,
-            cohere_engine::commands::cohere_has_available_models,
-            cohere_engine::commands::cohere_download_model,
-            cohere_engine::commands::cohere_cancel_download,
-            cohere_engine::commands::cohere_delete_model,
+            local_asr::commands::local_asr_init,
+            local_asr::commands::local_asr_get_available_models,
+            local_asr::commands::local_asr_has_available_models,
+            local_asr::commands::local_asr_download_model,
+            local_asr::commands::local_asr_cancel_download,
+            local_asr::commands::local_asr_delete_model,
             // Parallel processing commands
             whisper_engine::parallel_commands::initialize_parallel_processor,
             whisper_engine::parallel_commands::start_parallel_processing,

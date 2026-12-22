@@ -4,7 +4,10 @@ pub use crate::errors::VadError;
 use anyhow::{bail, Context, Result};
 use ndarray::{Array1, Array2, Array3, ArrayBase, Ix1, Ix3, OwnedRepr};
 use ort::environment::Environment;
-use ort::session::{builder::GraphOptimizationLevel, Session};
+use ort::session::{
+    builder::{AutoDevicePolicy, GraphOptimizationLevel},
+    Session,
+};
 use ort::value::TensorRef;
 use std::fmt;
 use std::ops::Range;
@@ -148,6 +151,9 @@ impl VadSession {
             bail!("Unsupported sample rate, use 8000 or 16000!");
         }
         let model = Session::builder(environment)?
+            // Otherwise ort picks CoreML on macOS.
+            .with_auto_device(AutoDevicePolicy::PreferCPU)
+            .map_err(ort::Error::<()>::from)?
             .with_optimization_level(GraphOptimizationLevel::Level3)
             .map_err(ort::Error::<()>::from)?
             .with_intra_threads(4)

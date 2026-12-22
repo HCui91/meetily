@@ -8,6 +8,13 @@ interface ProviderCommands {
   getAvailableModels: string;
 }
 
+// These commands serve several providers, so callers pass `{ provider }`.
+const LOCAL_ASR_COMMANDS: ProviderCommands = {
+  initialize: 'local_asr_init',
+  hasAvailableModels: 'local_asr_has_available_models',
+  getAvailableModels: 'local_asr_get_available_models',
+};
+
 const PROVIDER_COMMANDS: Record<string, ProviderCommands> = {
   localWhisper: {
     initialize: 'whisper_init',
@@ -19,11 +26,8 @@ const PROVIDER_COMMANDS: Record<string, ProviderCommands> = {
     hasAvailableModels: 'parakeet_has_available_models',
     getAvailableModels: 'parakeet_get_available_models',
   },
-  cohere: {
-    initialize: 'cohere_init',
-    hasAvailableModels: 'cohere_has_available_models',
-    getAvailableModels: 'cohere_get_available_models',
-  },
+  cohere: LOCAL_ASR_COMMANDS,
+  qwen: LOCAL_ASR_COMMANDS,
 };
 
 export function getProviderCommands(provider: string): ProviderCommands | null {

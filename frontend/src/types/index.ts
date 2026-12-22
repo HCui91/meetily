@@ -16,7 +16,6 @@ export interface Transcript {
   audio_start_time?: number; // Seconds from recording start (e.g., 125.3)
   audio_end_time?: number;   // Seconds from recording start (e.g., 128.6)
   duration?: number;          // Segment duration in seconds (e.g., 3.3)
-  speaker?: string;           // "You" or "Speaker 1", set by Cohere Transcribe after the recording
 }
 
 export interface TranscriptUpdate {
@@ -141,6 +140,5 @@ export interface TranscriptSegmentData {
   timestamp: number; // audio_start_time in seconds
   endTime?: number; // audio_end_time in seconds
   text: string;
-  speaker?: string;
   confidence?: number;
 }

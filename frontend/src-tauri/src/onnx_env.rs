@@ -1,7 +1,7 @@
 //! The one ONNX Runtime environment of this process.
 //!
-//! ort allows a single environment per process, so speech detection, Parakeet,
-//! Cohere Transcribe and diarization all take it from here.
+//! ort allows a single environment per process, so speech detection, Parakeet
+//! and Cohere Transcribe all take it from here.
 
 use anyhow::{anyhow, Result};
 use ort::environment::Environment;

@@ -2,7 +2,9 @@
 
 use crate::audio::decoder::decode_audio_file;
 use crate::audio::vad::get_speech_chunks_with_progress;
-use super::common::{create_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::common::{
+    create_transcript_segments, load_local_asr_for_batch, split_segment_at_silence, write_transcripts_json,
+};
 use super::constants::AUDIO_EXTENSIONS;
 use crate::config::{DEFAULT_WHISPER_MODEL, DEFAULT_PARAKEET_MODEL};
 use crate::parakeet_engine::ParakeetEngine;
@@ -182,6 +184,7 @@ async fn run_retranscription<R: Runtime>(
 
     // Determine which provider to use (default to whisper)
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    let local_asr = provider.as_deref().and_then(crate::local_asr::provider);
 
     info!(
         "Starting retranscription for meeting {} with language {:?}, model {:?}, provider {:?}",
@@ -210,121 +213,7 @@ async fn run_retranscription<R: Runtime>(
         duration_seconds, decoded.sample_rate, decoded.channels
     );
 
-    let segments = if provider.as_deref() == Some(crate::cohere_engine::PROVIDER) {
-        let app_for_progress = app.clone();
-        let meeting_id_for_progress = meeting_id.clone();
-        super::common::transcribe_file_with_speakers(
-            decoded,
-            is_own_recording(&folder_path, &audio_path),
-            language.as_deref(),
-            move |percent, message| {
-                // 15% to 80% of the whole job
-                let overall = 15 + percent * 65 / 100;
-                emit_progress(&app_for_progress, &meeting_id_for_progress, "transcribing", overall, message);
-                !RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst)
-            },
-        )
-        .await?
-        .ok_or_else(|| anyhow!("Retranscription cancelled"))?
-    } else {
-        transcribe_decoded(&app, &meeting_id, decoded, language.clone(), model, use_parakeet).await?
-    };
-    if segments.is_empty() {
-        return Err(anyhow!("No speech detected in audio file"));
-    }
-
-    emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
-
-    // Save to database
-    let app_state = app
-        .try_state::<AppState>()
-        .ok_or_else(|| anyhow!("App state not available"))?;
-
-    // Wrap delete+insert+update in a transaction to prevent data loss
-    let pool = app_state.db_manager.pool();
-    let mut conn = pool.acquire().await.map_err(|e| anyhow!("DB error: {}", e))?;
-    let mut tx = sqlx::Connection::begin(&mut *conn)
-        .await
-        .map_err(|e| anyhow!("Failed to start transaction: {}", e))?;
-
-    sqlx::query("DELETE FROM transcripts WHERE meeting_id = ?")
-        .bind(&meeting_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| anyhow!("Failed to delete existing transcripts: {}", e))?;
-
-    for segment in &segments {
-        sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration, speaker)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-        .bind(&segment.id)
-        .bind(&meeting_id)
-        .bind(&segment.text)
-        .bind(&segment.timestamp)
-        .bind(segment.audio_start_time)
-        .bind(segment.audio_end_time)
-        .bind(segment.duration)
-        .bind(&segment.speaker)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
-    }
-
-    tx.commit().await
-        .map_err(|e| anyhow!("Failed to commit transaction: {}", e))?;
-
-    info!(
-        "Updated {} transcripts for meeting {} in transaction",
-        segments.len(),
-        meeting_id
-    );
-
-    // Write updated transcripts.json and metadata.json to the meeting folder
-    emit_progress(&app, &meeting_id, "saving", 90, "Writing transcript files...");
-
-    if let Err(e) = write_transcripts_json(&folder_path, &segments) {
-        warn!("Failed to write transcripts.json: {}", e);
-    }
-
-    // Find audio filename for metadata
-    let audio_filename = audio_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(super::constants::RECORDING_FILE_NAME)
-        .to_string();
-
-    if let Err(e) = write_retranscription_metadata(
-        &folder_path,
-        &meeting_id,
-        duration_seconds,
-        &audio_filename,
-    ) {
-        warn!("Failed to update metadata.json: {}", e);
-    }
-
-    emit_progress(&app, &meeting_id, "complete", 100, "Retranscription complete");
-
-    Ok(RetranscriptionResult {
-        meeting_id,
-        segments_count: segments.len(),
-        duration_seconds,
-        language,
-    })
-}
-
-/// Transcribe decoded audio with Whisper or Parakeet, without speaker labels.
-async fn transcribe_decoded<R: Runtime>(
-    app: &AppHandle<R>,
-    meeting_id: &str,
-    decoded: crate::audio::decoder::DecodedAudio,
-    language: Option<String>,
-    model: Option<String>,
-    use_parakeet: bool,
-) -> Result<Vec<crate::api::TranscriptSegment>> {
-    let duration_seconds = decoded.duration_seconds;
-
-    emit_progress(app, meeting_id, "decoding", 15, "Converting audio format...");
+    emit_progress(&app, &meeting_id, "decoding", 15, "Converting audio format...");
 
     // Check for cancellation
     if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
@@ -339,7 +228,7 @@ async fn transcribe_decoded<R: Runtime>(
     .map_err(|e| anyhow!("Resample task panicked: {}", e))?;
     info!("Converted to 16kHz mono format: {} samples", audio_samples.len());
 
-    emit_progress(app, meeting_id, "vad", 20, "Detecting speech segments...");
+    emit_progress(&app, &meeting_id, "vad", 20, "Detecting speech segments...");
 
     // Check for cancellation
     if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
@@ -350,7 +239,7 @@ async fn transcribe_decoded<R: Runtime>(
     // IMPORTANT: Run VAD in a blocking task to avoid blocking the async runtime
     // For large files (35+ minutes), VAD processing can take several minutes
     let app_for_vad = app.clone();
-    let meeting_id_for_vad = meeting_id.to_string();
+    let meeting_id_for_vad = meeting_id.clone();
 
     let speech_segments = tokio::task::spawn_blocking(move || {
         get_speech_chunks_with_progress(
@@ -410,16 +299,20 @@ async fn transcribe_decoded<R: Runtime>(
         return Err(anyhow!("No speech detected in audio file"));
     }
 
-    emit_progress(app, meeting_id, "transcribing", 25, "Loading transcription engine...");
+    emit_progress(&app, &meeting_id, "transcribing", 25, "Loading transcription engine...");
 
     // Initialize the appropriate engine once (not per-segment)
-    let whisper_engine = if !use_parakeet {
-        Some(get_or_init_whisper(app, model.as_deref()).await?)
+    let local_asr_language = match local_asr {
+        Some(name) => Some(load_local_asr_for_batch(name, model.as_deref(), language.as_deref()).await?),
+        None => None,
+    };
+    let whisper_engine = if !use_parakeet && local_asr.is_none() {
+        Some(get_or_init_whisper(&app, model.as_deref()).await?)
     } else {
         None
     };
     let parakeet_engine = if use_parakeet {
-        Some(get_or_init_parakeet(app, model.as_deref()).await?)
+        Some(get_or_init_parakeet(&app, model.as_deref()).await?)
     } else {
         None
     };
@@ -463,8 +356,8 @@ async fn transcribe_decoded<R: Runtime>(
         let progress = 25 + ((i as f32 / processable_count as f32) * 55.0) as u32;
         let segment_duration_sec = (segment.end_timestamp_ms - segment.start_timestamp_ms) / 1000.0;
         emit_progress(
-            app,
-            meeting_id,
+            &app,
+            &meeting_id,
             "transcribing",
             progress,
             &format!(
@@ -482,7 +375,12 @@ async fn transcribe_decoded<R: Runtime>(
         }
 
         // Transcribe this segment
-        let (text, conf) = if use_parakeet {
+        let (text, conf) = if let Some(language) = local_asr_language {
+            let text = crate::local_asr::commands::transcribe(segment.samples.clone(), language)
+                .await
+                .map_err(|e| anyhow!("Transcription failed on segment {}: {}", i, e))?;
+            (text, 0.9f32)
+        } else if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             let text = engine
                 .transcribe_audio(segment.samples.clone())
@@ -530,18 +428,91 @@ async fn transcribe_decoded<R: Runtime>(
         return Err(anyhow!("Retranscription cancelled"));
     }
 
-    // Create transcript segments with proper timestamps from VAD
-    Ok(create_transcript_segments(&all_transcripts))
-}
+    // Saving replaces the old transcript, so never save an empty one.
+    if all_transcripts.is_empty() {
+        return Err(anyhow!("The model found no words, so the old transcript was kept"));
+    }
 
-/// True for recordings made by this app, which hold the microphone and the system
-/// audio on separate channels. Imported files can have the same name.
-fn is_own_recording(folder: &Path, audio: &Path) -> bool {
-    let imported = std::fs::read_to_string(folder.join("metadata.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .is_some_and(|metadata| metadata["source"] == "import");
-    !imported && audio.file_name().is_some_and(|name| name == super::constants::RECORDING_FILE_NAME)
+    emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
+
+    // Create transcript segments with proper timestamps from VAD
+    let segments = create_transcript_segments(&all_transcripts);
+
+    // Save to database
+    let app_state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| anyhow!("App state not available"))?;
+
+    // Wrap delete+insert+update in a transaction to prevent data loss
+    let pool = app_state.db_manager.pool();
+    let mut conn = pool.acquire().await.map_err(|e| anyhow!("DB error: {}", e))?;
+    let mut tx = sqlx::Connection::begin(&mut *conn)
+        .await
+        .map_err(|e| anyhow!("Failed to start transaction: {}", e))?;
+
+    sqlx::query("DELETE FROM transcripts WHERE meeting_id = ?")
+        .bind(&meeting_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| anyhow!("Failed to delete existing transcripts: {}", e))?;
+
+    for segment in &segments {
+        sqlx::query(
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
+             VALUES (?, ?, ?, ?, ?, ?, ?)"
+        )
+        .bind(&segment.id)
+        .bind(&meeting_id)
+        .bind(&segment.text)
+        .bind(&segment.timestamp)
+        .bind(segment.audio_start_time)
+        .bind(segment.audio_end_time)
+        .bind(segment.duration)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
+    }
+
+    tx.commit().await
+        .map_err(|e| anyhow!("Failed to commit transaction: {}", e))?;
+
+    info!(
+        "Updated {} transcripts for meeting {} in transaction",
+        segments.len(),
+        meeting_id
+    );
+
+    // Write updated transcripts.json and metadata.json to the meeting folder
+    emit_progress(&app, &meeting_id, "saving", 90, "Writing transcript files...");
+
+    if let Err(e) = write_transcripts_json(&folder_path, &segments) {
+        warn!("Failed to write transcripts.json: {}", e);
+    }
+
+    // Find audio filename for metadata
+    let audio_filename = audio_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(super::constants::RECORDING_FILE_NAME)
+        .to_string();
+
+    if let Err(e) = write_retranscription_metadata(
+        &folder_path,
+        &meeting_id,
+        duration_seconds,
+        &audio_filename,
+    ) {
+        warn!("Failed to update metadata.json: {}", e);
+    }
+
+    emit_progress(&app, &meeting_id, "complete", 100, "Retranscription complete");
+
+    Ok(RetranscriptionResult {
+        meeting_id,
+        segments_count: segments.len(),
+        duration_seconds,
+        language,
+    })
 }
 
 /// Emit progress event

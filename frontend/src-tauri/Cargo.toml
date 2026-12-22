@@ -108,7 +108,7 @@ silero_rs = { path = "vendor/silero-rs", package = "silero" }
 # the environment from onnx_env.rs. Default features are off because they ask for
 # api-31, and the bundled Windows DLL is 1.22 (api-22).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-22"] }
-parakeet-rs = { version = "=0.5.0", default-features = false, features = ["cpu", "cohere", "sortformer"] }
+parakeet-rs = { version = "=0.5.0", default-features = false, features = ["cpu", "cohere"] }
 thiserror = "2.0.16"                # Error handling for Parakeet
 
 # Async
@@ -175,6 +175,8 @@ time = { version = "0.3", features = ["formatting"] }
 reqwest = { version = "0.11", features = ["multipart", "json"] }
 core-graphics = "0.23"
 cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", features = ["av"] }
+# Qwen3-ASR on the CPU. It does not build on Windows, and is slow on Linux without OpenBLAS.
+qwen-asr = "=0.11.5"
 dasp = "0.11.0"
 futures-channel = "0.3.31"
 

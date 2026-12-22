@@ -1,30 +1,31 @@
-// audio/transcription/cohere_provider.rs
+// audio/transcription/local_asr_provider.rs
 //
-// Live transcription with Cohere Transcribe.
+// Live transcription with the models in local_asr.
 
 use super::provider::{TranscriptResult, TranscriptionError, TranscriptionProvider};
-use crate::cohere_engine::engine::{model_language, CohereEngine};
+use crate::local_asr::engine::{model_language, LocalAsrEngine};
 use async_trait::async_trait;
 use std::sync::Arc;
 
-pub struct CohereProvider {
-    engine: Arc<CohereEngine>,
+pub struct LocalAsrProvider {
+    provider: &'static str,
+    engine: Arc<LocalAsrEngine>,
 }
 
-impl CohereProvider {
-    pub fn new(engine: Arc<CohereEngine>) -> Self {
-        Self { engine }
+impl LocalAsrProvider {
+    pub fn new(provider: &'static str, engine: Arc<LocalAsrEngine>) -> Self {
+        Self { provider, engine }
     }
 }
 
 #[async_trait]
-impl TranscriptionProvider for CohereProvider {
+impl TranscriptionProvider for LocalAsrProvider {
     async fn transcribe(
         &self,
         audio: Vec<f32>,
         language: Option<String>,
     ) -> std::result::Result<TranscriptResult, TranscriptionError> {
-        let language = model_language(language.as_deref())
+        let language = model_language(self.provider, language.as_deref())
             .ok_or_else(|| TranscriptionError::UnsupportedLanguage(language.unwrap_or_default()))?;
         let engine = self.engine.clone();
         let text = tokio::task::spawn_blocking(move || engine.transcribe(&audio, language))
@@ -35,17 +36,15 @@ impl TranscriptionProvider for CohereProvider {
     }
 
     async fn is_model_loaded(&self) -> bool {
-        let engine = self.engine.clone();
-        tokio::task::spawn_blocking(move || engine.is_loaded()).await.unwrap_or(false)
+        self.get_current_model().await.is_some()
     }
 
     async fn get_current_model(&self) -> Option<String> {
-        self.is_model_loaded()
-            .await
-            .then(|| crate::cohere_engine::files::MODEL_NAME.to_string())
+        let engine = self.engine.clone();
+        tokio::task::spawn_blocking(move || engine.loaded_model()).await.ok().flatten().map(str::to_string)
     }
 
     fn provider_name(&self) -> &'static str {
-        "Cohere Transcribe"
+        self.provider
     }
 }

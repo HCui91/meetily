@@ -7,11 +7,13 @@ import { Label } from './ui/label';
 import { Eye, EyeOff, Lock, Unlock } from 'lucide-react';
 import { ModelManager } from './WhisperModelManager';
 import { ParakeetModelManager } from './ParakeetModelManager';
-import { CohereModelManager } from './CohereModelManager';
+import { LocalAsrModelManager } from './LocalAsrModelManager';
+import { isLocalAsrProvider, type LocalAsrProvider } from '@/lib/local-asr';
+import { usePlatform } from '@/hooks/usePlatform';
 
 
 export interface TranscriptModelProps {
-    provider: 'localWhisper' | 'parakeet' | 'cohere' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
+    provider: 'localWhisper' | 'parakeet' | LocalAsrProvider | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
     model: string;
     apiKey?: string | null;
 }
@@ -23,6 +25,7 @@ export interface TranscriptSettingsProps {
 }
 
 export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelConfig, onModelSelect }: TranscriptSettingsProps) {
+    const platform = usePlatform();
     const [apiKey, setApiKey] = useState<string | null>(transcriptModelConfig.apiKey || null);
     const [showApiKey, setShowApiKey] = useState<boolean>(false);
     const [isApiKeyLocked, setIsApiKeyLocked] = useState<boolean>(true);
@@ -35,7 +38,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
     }, [transcriptModelConfig.provider]);
 
     useEffect(() => {
-        if (transcriptModelConfig.provider === 'localWhisper' || transcriptModelConfig.provider === 'parakeet' || transcriptModelConfig.provider === 'cohere') {
+        if (transcriptModelConfig.provider === 'localWhisper' || transcriptModelConfig.provider === 'parakeet' || isLocalAsrProvider(transcriptModelConfig.provider)) {
             setApiKey(null);
         }
     }, [transcriptModelConfig.provider]);
@@ -54,7 +57,8 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
     const modelOptions = {
         localWhisper: [], // Model selection handled by ModelManager component
         parakeet: [], // Model selection handled by ParakeetModelManager component
-        cohere: [], // Model selection handled by CohereModelManager component
+        cohere: [], // Model selection handled by LocalAsrModelManager component
+        qwen: [], // Model selection handled by LocalAsrModelManager component
         deepgram: ['nova-2-phonecall'],
         elevenLabs: ['eleven_multilingual_v2'],
         groq: ['llama-3.3-70b-versatile'],
@@ -97,8 +101,8 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
         }
     };
 
-    const handleCohereModelSelect = (modelName: string) => {
-        setTranscriptModelConfig({ ...transcriptModelConfig, provider: 'cohere', model: modelName });
+    const handleLocalAsrModelSelect = (provider: LocalAsrProvider, modelName: string) => {
+        setTranscriptModelConfig({ ...transcriptModelConfig, provider, model: modelName });
         onModelSelect?.();
     };
 
@@ -119,7 +123,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 onValueChange={(value) => {
                                     const provider = value as TranscriptModelProps['provider'];
                                     setUiProvider(provider);
-                                    if (provider !== 'localWhisper' && provider !== 'parakeet' && provider !== 'cohere') {
+                                    if (provider !== 'localWhisper' && provider !== 'parakeet' && !isLocalAsrProvider(provider)) {
                                         fetchApiKey(provider);
                                     }
                                 }}
@@ -128,7 +132,10 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                     <SelectValue placeholder="Select provider" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="cohere">Cohere Transcribe (Recommended, adds speaker names)</SelectItem>
+                                    <SelectItem value="cohere">Cohere Transcribe (Recommended)</SelectItem>
+                                    {platform === 'macos' && (
+                                        <SelectItem value="qwen">Qwen3-ASR (30 languages)</SelectItem>
+                                    )}
                                     <SelectItem value="parakeet">⚡ Parakeet (Real-time)</SelectItem>
                                     <SelectItem value="localWhisper">🏠 Local Whisper (High Accuracy)</SelectItem>
                                     {/* <SelectItem value="deepgram">☁️ Deepgram (Backup)</SelectItem>
@@ -138,7 +145,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 </SelectContent>
                             </Select>
 
-                            {uiProvider !== 'localWhisper' && uiProvider !== 'parakeet' && uiProvider !== 'cohere' && (
+                            {uiProvider !== 'localWhisper' && uiProvider !== 'parakeet' && !isLocalAsrProvider(uiProvider) && (
                                 <Select
                                     value={transcriptModelConfig.model}
                                     onValueChange={(value) => {
@@ -170,11 +177,13 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                         </div>
                     )}
 
-                    {uiProvider === 'cohere' && (
+                    {isLocalAsrProvider(uiProvider) && (
                         <div className="mt-6">
-                            <CohereModelManager
-                                selectedModel={transcriptModelConfig.provider === 'cohere' ? transcriptModelConfig.model : undefined}
-                                onModelSelect={handleCohereModelSelect}
+                            <LocalAsrModelManager
+                                key={uiProvider}
+                                provider={uiProvider}
+                                selectedModel={transcriptModelConfig.provider === uiProvider ? transcriptModelConfig.model : undefined}
+                                onModelSelect={(modelName) => handleLocalAsrModelSelect(uiProvider, modelName)}
                             />
                         </div>
                     )}

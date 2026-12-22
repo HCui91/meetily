@@ -8,7 +8,6 @@ import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateCon
 import { storageService } from '@/services/storageService';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
-import { startSpeakerLabels } from '@/lib/speaker-labels';
 import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
@@ -296,20 +295,6 @@ export function useRecordingStop(
 
           // Mark meeting as saved in IndexedDB (for recovery system)
           await markMeetingAsSaved();
-
-          // Runs in the background. The live transcript stays until it is done.
-          try {
-            await startSpeakerLabels(
-              meetingId,
-              folderPath,
-              localStorage.getItem('primaryLanguage') || 'auto',
-            );
-          } catch (error) {
-            console.error('Failed to start speaker labels:', error);
-            toast.warning('Could not add speaker names', {
-              description: 'The live transcript was saved. You can use Retranscribe later.',
-            });
-          }
 
           // Clean up session storage
           sessionStorage.removeItem('last_recording_folder_path');

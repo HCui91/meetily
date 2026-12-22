@@ -70,11 +70,23 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
     icon: '🎯',
     tagline: '20x real-time • Higher accuracy',
     tier: 'precise'
+  },
+  'parakeet-ultra-int8': {
+    friendlyName: 'Parakeet Ultra',
+    icon: '🦜',
+    tagline: 'Real time • Misses far fewer words than Lightning in our tests',
+    tier: 'fastest'
+  },
+  'orukeet-v0.1.0-int8': {
+    friendlyName: 'Orukeet',
+    icon: '🦜',
+    tagline: 'Real time • Misses fewer words than Lightning in our tests',
+    tier: 'fastest'
   }
 };
 
 // Model configuration for Parakeet models (matching Rust implementation)
-// Supported models: parakeet-tdt-0.6b in v2 and v3 variants
+// Supported models: parakeet-tdt-0.6b in v2 and v3 variants, and models tuned from v3
 // Source: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> = {
   'parakeet-tdt-0.6b-v3-int8': {
@@ -97,6 +109,20 @@ export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> 
     accuracy: 'High',
     speed: 'Fast',
     quantization: 'FP32'
+  },
+  'parakeet-ultra-int8': {
+    description: 'Parakeet v3 tuned further by Moondream, 25 languages',
+    size_mb: 668,
+    accuracy: 'High',
+    speed: 'Ultra Fast',
+    quantization: 'Int8'
+  },
+  'orukeet-v0.1.0-int8': {
+    description: 'Parakeet v3 tuned further by Oruk, 25 languages',
+    size_mb: 672,
+    accuracy: 'High',
+    speed: 'Ultra Fast',
+    quantization: 'Int8'
   }
 };
 

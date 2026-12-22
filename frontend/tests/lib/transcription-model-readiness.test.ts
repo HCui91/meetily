@@ -22,11 +22,11 @@ describe('transcription model readiness', () => {
     });
   });
 
-  test('uses Cohere commands when Cohere is the configured provider', () => {
-    expect(getProviderCommands('cohere')).toEqual({
-      initialize: 'cohere_init',
-      hasAvailableModels: 'cohere_has_available_models',
-      getAvailableModels: 'cohere_get_available_models',
+  test.each(['cohere', 'qwen'])('uses the shared local commands for %s', (provider) => {
+    expect(getProviderCommands(provider)).toEqual({
+      initialize: 'local_asr_init',
+      hasAvailableModels: 'local_asr_has_available_models',
+      getAvailableModels: 'local_asr_get_available_models',
     });
   });
 

@@ -35,7 +35,8 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { useImportAudio, ImportResult } from '@/hooks/useImportAudio';
 import { useRouter } from 'next/navigation';
 import { useSidebar } from '../Sidebar/SidebarProvider';
-import { COHERE_LANGUAGES, LANGUAGES } from '@/constants/languages';
+import { LANGUAGES } from '@/constants/languages';
+import { getLocalAsrLanguages } from '@/lib/local-asr';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 
 
@@ -170,17 +171,14 @@ export function ImportAudioDialog({
     return availableModels.find((m) => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
   const isParakeetModel = selectedModel?.provider === 'parakeet';
-  const isCohereModel = selectedModel?.provider === 'cohere';
-  const languages = isCohereModel
-    ? LANGUAGES.filter((lang) => COHERE_LANGUAGES.includes(lang.code) || lang.code === 'auto')
-      .map((lang) => (lang.code === 'auto' ? { ...lang, name: 'Automatic (English)' } : lang))
-    : LANGUAGES;
+  const localAsrLanguages = getLocalAsrLanguages(selectedModel?.provider);
+  const languages = localAsrLanguages ?? LANGUAGES;
 
   useEffect(() => {
-    if (isCohereModel && selectedLang !== 'auto' && !COHERE_LANGUAGES.includes(selectedLang)) {
+    if (localAsrLanguages && !localAsrLanguages.some((lang) => lang.code === selectedLang)) {
       setSelectedLang('auto');
     }
-  }, [isCohereModel, selectedLang]);
+  }, [localAsrLanguages, selectedLang]);
 
   useEffect(() => {
     if (isParakeetModel && selectedLang !== 'auto') {

@@ -25,8 +25,8 @@ pub(crate) async fn unload_engine_after_batch(provider: Option<&str>) {
         return;
     }
 
-    if provider == Some(crate::cohere_engine::PROVIDER) {
-        crate::cohere_engine::commands::unload().await;
+    if provider.and_then(crate::local_asr::provider).is_some() {
+        crate::local_asr::commands::unload().await;
     } else if provider == Some("parakeet") {
         use crate::parakeet_engine::commands::PARAKEET_ENGINE;
         let engine = {
@@ -48,6 +48,24 @@ pub(crate) async fn unload_engine_after_batch(provider: Option<&str>) {
     }
 }
 
+/// Load a model of a `local_asr` provider for a batch job and return the language to
+/// transcribe in.
+pub(crate) async fn load_local_asr_for_batch(
+    provider: &str,
+    model: Option<&str>,
+    language: Option<&str>,
+) -> Result<&'static str> {
+    use crate::local_asr::{commands, files};
+
+    let language = commands::supported_language(provider, language).map_err(anyhow::Error::msg)?;
+    let model = model
+        .or_else(|| files::MODELS.iter().find(|spec| spec.provider == provider).map(|spec| spec.name))
+        .ok_or_else(|| anyhow::anyhow!("'{provider}' has no models on this computer"))?
+        .to_string();
+    commands::load(model).await.map_err(anyhow::Error::msg)?;
+    Ok(language)
+}
+
 /// Create transcript segments from transcription results.
 /// Each tuple is (text, start_ms, end_ms) from VAD timestamps.
 pub(crate) fn create_transcript_segments(transcripts: &[(String, f64, f64)]) -> Vec<TranscriptSegment> {
@@ -65,50 +83,9 @@ pub(crate) fn create_transcript_segments(transcripts: &[(String, f64, f64)]) -> 
                 audio_start_time: Some(start_seconds),
                 audio_end_time: Some(end_seconds),
                 duration: Some(duration),
-                speaker: None,
             }
         })
         .collect()
-}
-
-/// Transcribe a file with Cohere Transcribe and label its speakers.
-/// Returns `None` when cancelled.
-pub(crate) async fn transcribe_file_with_speakers(
-    decoded: crate::audio::decoder::DecodedAudio,
-    is_own_recording: bool,
-    language: Option<&str>,
-    on_progress: impl FnMut(u32, &str) -> bool + Send + 'static,
-) -> Result<Option<Vec<TranscriptSegment>>> {
-    use crate::audio::speaker_transcription::{split_tracks, transcribe_with_speakers};
-
-    let model_language = crate::cohere_engine::engine::model_language(language).ok_or_else(|| {
-        anyhow::anyhow!(
-            "Cohere Transcribe does not support the language '{}'",
-            language.unwrap_or_default()
-        )
-    })?;
-    let engine = crate::cohere_engine::commands::engine().map_err(anyhow::Error::msg)?;
-    let turns = tokio::task::spawn_blocking(move || {
-        let tracks = split_tracks(decoded, is_own_recording);
-        transcribe_with_speakers(&engine, tracks, model_language, on_progress)
-    })
-    .await
-    .map_err(|e| anyhow::anyhow!("Transcription task failed: {}", e))??;
-
-    Ok(turns.map(|turns| {
-        turns
-            .into_iter()
-            .map(|turn| TranscriptSegment {
-                id: format!("transcript-{}", Uuid::new_v4()),
-                text: turn.text,
-                timestamp: chrono::Utc::now().to_rfc3339(),
-                audio_start_time: Some(turn.start),
-                audio_end_time: Some(turn.end),
-                duration: Some(turn.end - turn.start),
-                speaker: turn.speaker,
-            })
-            .collect()
-    }))
 }
 
 /// Write transcripts.json to a meeting folder (atomic write with temp file)
@@ -128,7 +105,6 @@ pub(crate) fn write_transcripts_json(folder: &Path, segments: &[TranscriptSegmen
                 "audio_start_time": s.audio_start_time,
                 "audio_end_time": s.audio_end_time,
                 "duration": s.duration,
-                "speaker": s.speaker,
                 "sequence_id": i
             })
         }).collect::<Vec<_>>()

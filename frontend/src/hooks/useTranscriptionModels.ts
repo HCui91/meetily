@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { getLocalAsrModelDisplay, LOCAL_ASR_PROVIDERS, type LocalAsrProvider } from '@/lib/local-asr';
 
 export interface RawModelInfo {
   name: string;
@@ -8,7 +9,7 @@ export interface RawModelInfo {
 }
 
 export interface ModelOption {
-  provider: 'whisper' | 'parakeet' | 'cohere';
+  provider: 'whisper' | 'parakeet' | LocalAsrProvider;
   name: string;
   displayName: string;
   size_mb: number;
@@ -20,7 +21,7 @@ interface TranscriptModelConfig {
 }
 
 /**
- * Custom hook for fetching and managing transcription models (Whisper, Parakeet and Cohere).
+ * Custom hook for fetching and managing transcription models (Whisper, Parakeet, Cohere and Qwen).
  *
  * This hook centralizes the model fetching logic that was previously duplicated
  * in ImportAudioDialog and RetranscribeDialog components.
@@ -77,21 +78,23 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
       console.error('Failed to fetch Parakeet models:', err);
     }
 
-    // Fetch the Cohere model
-    try {
-      const cohereModels = await invoke<RawModelInfo[]>('cohere_get_available_models');
-      allModels.push(
-        ...cohereModels
-          .filter((m) => m.status === 'Available')
-          .map((m) => ({
-            provider: 'cohere' as const,
-            name: m.name,
-            displayName: 'Cohere Transcribe Nano (with speaker names)',
-            size_mb: m.size_mb,
-          }))
-      );
-    } catch (err) {
-      console.error('Failed to fetch the Cohere model:', err);
+    // Fetch the Cohere and Qwen models
+    for (const provider of LOCAL_ASR_PROVIDERS) {
+      try {
+        const models = await invoke<RawModelInfo[]>('local_asr_get_available_models', { provider });
+        allModels.push(
+          ...models
+            .filter((m) => m.status === 'Available')
+            .map((m) => ({
+              provider,
+              name: m.name,
+              displayName: getLocalAsrModelDisplay(m.name).title,
+              size_mb: m.size_mb,
+            }))
+        );
+      } catch (err) {
+        console.error(`Failed to fetch ${provider} models:`, err);
+      }
     }
 
     setAvailableModels(allModels);
@@ -105,8 +108,7 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
     const configuredMatch = allModels.find(
       (m) =>
         (configuredProvider === 'localWhisper' && m.provider === 'whisper' && m.name === configuredModel) ||
-        (configuredProvider === 'parakeet' && m.provider === 'parakeet' && m.name === configuredModel) ||
-        (configuredProvider === 'cohere' && m.provider === 'cohere' && m.name === configuredModel)
+        (m.provider !== 'whisper' && m.provider === configuredProvider && m.name === configuredModel)
     );
 
     // Only set default model if user hasn't manually selected one

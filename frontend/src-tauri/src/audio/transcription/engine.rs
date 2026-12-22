@@ -135,16 +135,16 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
-        crate::cohere_engine::PROVIDER => {
-            crate::cohere_engine::commands::prepare_for_recording().await.map_err(|e| {
-                warn!("Cohere Transcribe is not ready: {}", e);
+        name if crate::local_asr::provider(name).is_some() => {
+            crate::local_asr::commands::prepare_for_recording(name, config.model).await.map_err(|e| {
+                warn!("The {} model is not ready: {}", name, e);
                 e
             })
         }
         other => {
             warn!("❌ Unsupported transcription provider for local recording: {}", other);
             Err(format!(
-                "Provider '{}' is not supported for local transcription. Please select 'cohere', 'localWhisper' or 'parakeet'.",
+                "Provider '{}' is not supported for local transcription. Please select 'cohere', 'qwen', 'localWhisper' or 'parakeet'.",
                 other
             ))
         }
@@ -218,10 +218,11 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                 }
             }
         }
-        crate::cohere_engine::PROVIDER => {
-            let engine = crate::cohere_engine::commands::engine()?;
+        name if crate::local_asr::provider(name).is_some() => {
+            let provider = crate::local_asr::provider(name).unwrap_or_default();
+            let engine = crate::local_asr::commands::engine()?;
             Ok(TranscriptionEngine::Provider(Arc::new(
-                super::cohere_provider::CohereProvider::new(engine),
+                super::local_asr_provider::LocalAsrProvider::new(provider, engine),
             )))
         }
         "localWhisper" | _ => {

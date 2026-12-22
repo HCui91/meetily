@@ -86,7 +86,7 @@ export function useRecordingStart(
 
       if (commands) {
         await invoke(commands.initialize);
-        return await invoke<boolean>(commands.hasAvailableModels);
+        return await invoke<boolean>(commands.hasAvailableModels, { provider });
       }
 
       console.error(`Unsupported transcription provider: ${provider}`);
@@ -104,7 +104,7 @@ export function useRecordingStart(
       const commands = getProviderCommands(provider);
       if (!commands) return false;
 
-      const models = await invoke<ModelWithStatus[]>(commands.getAvailableModels);
+      const models = await invoke<ModelWithStatus[]>(commands.getAvailableModels, { provider });
       return hasDownloadingModel(models);
     } catch (error) {
       console.error('Failed to check model download status:', error);

@@ -4,7 +4,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { SummaryProcessResponse } from '../../src/types';
 
 const originalCore = { ...await import('@tauri-apps/api/core') };
-const originalEvents = { ...await import('@tauri-apps/api/event') };
 const originalAnalytics = { ...await import('../../src/lib/analytics') };
 const originalPreferences = { ...await import('../../src/lib/summary-language-preferences') };
 const originalToast = { ...await import('sonner') };
@@ -12,7 +11,6 @@ const originalNavigation = { ...await import('next/navigation') };
 const originalConfig = { ...await import('../../src/contexts/ConfigContext') };
 afterAll(() => {
   mock.module('@tauri-apps/api/core', () => originalCore);
-  mock.module('@tauri-apps/api/event', () => originalEvents);
   mock.module('../../src/lib/analytics', () => originalAnalytics);
   mock.module('../../src/lib/summary-language-preferences', () => originalPreferences);
   mock.module('sonner', () => originalToast);
@@ -56,14 +54,6 @@ const invoke = mock(async (command: string, args?: Record<string, unknown>): Pro
   throw new Error(`Unexpected command: ${command}`);
 });
 mock.module('@tauri-apps/api/core', () => ({ ...originalCore, invoke }));
-const eventHandlers = new Map<string, (event: { payload: unknown }) => void>();
-mock.module('@tauri-apps/api/event', () => ({
-  ...originalEvents,
-  listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
-    eventHandlers.set(name, handler);
-    return () => { if (eventHandlers.get(name) === handler) eventHandlers.delete(name); };
-  },
-}));
 const { SidebarProvider } = await import('../../src/components/Sidebar/SidebarProvider');
 const { useSummaryGeneration } = await import('../../src/hooks/meeting-details/useSummaryGeneration');
 const { useMeetingData } = await import('../../src/hooks/meeting-details/useMeetingData');
@@ -151,21 +141,6 @@ describe('meeting route transcript refresh', () => {
     expect(summaryState.summaryStatus).toBe('idle');
     expect(text()).not.toContain('Summary A');
     expect(mounts).toBe(2);
-  });
-
-  test('reloads the transcript when a background job replaced it, only for this meeting', async () => {
-    await show();
-    const loads = () => invoke.mock.calls.filter(([command]) => command === 'api_get_meeting_transcripts').length;
-    const before = loads();
-    await act(async () => {
-      eventHandlers.get('retranscription-complete')!({ payload: { meeting_id: 'meeting-b' } });
-    });
-    expect(loads()).toBe(before);
-    await act(async () => {
-      eventHandlers.get('retranscription-complete')!({ payload: { meeting_id: 'meeting-a' } });
-    });
-    expect(loads()).toBe(before + 1);
-    expect(mounts).toBe(1);
   });
 
   test('completed regeneration survives refresh without reviving the original pending attempt', async () => {

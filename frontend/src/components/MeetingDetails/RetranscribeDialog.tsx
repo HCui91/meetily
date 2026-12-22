@@ -20,7 +20,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
-import { COHERE_LANGUAGES, LANGUAGES } from '@/constants/languages';
+import { LANGUAGES } from '@/constants/languages';
+import { getLocalAsrLanguages } from '@/lib/local-asr';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import Analytics from '@/lib/analytics';
 
@@ -93,17 +94,14 @@ export function RetranscribeDialog({
     return availableModels.find(m => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
   const isParakeetModel = selectedModelDetails?.provider === 'parakeet';
-  const isCohereModel = selectedModelDetails?.provider === 'cohere';
-  const languages = isCohereModel
-    ? LANGUAGES.filter((lang) => COHERE_LANGUAGES.includes(lang.code) || lang.code === 'auto')
-      .map((lang) => (lang.code === 'auto' ? { ...lang, name: 'Automatic (English)' } : lang))
-    : LANGUAGES;
+  const localAsrLanguages = getLocalAsrLanguages(selectedModelDetails?.provider);
+  const languages = localAsrLanguages ?? LANGUAGES;
 
   useEffect(() => {
-    if (isCohereModel && selectedLang !== 'auto' && !COHERE_LANGUAGES.includes(selectedLang)) {
+    if (localAsrLanguages && !localAsrLanguages.some((lang) => lang.code === selectedLang)) {
       setSelectedLang('auto');
     }
-  }, [isCohereModel, selectedLang]);
+  }, [localAsrLanguages, selectedLang]);
 
   useEffect(() => {
     if (isParakeetModel && selectedLang !== 'auto') {

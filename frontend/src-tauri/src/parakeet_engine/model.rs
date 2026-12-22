@@ -2,7 +2,7 @@ use ndarray::{Array, Array1, Array2, Array3, ArrayD, ArrayViewD, IxDyn};
 use once_cell::sync::Lazy;
 use ort::ep::CPU;
 use ort::inputs;
-use ort::session::builder::GraphOptimizationLevel;
+use ort::session::builder::{AutoDevicePolicy, GraphOptimizationLevel};
 use ort::session::Session;
 use ort::value::TensorRef;
 use regex::Regex;
@@ -124,6 +124,9 @@ impl ParakeetModel {
         };
 
         let mut builder = Session::builder(environment)?
+            // Without this, ort runs parts of the model through CoreML on macOS,
+            // which takes several GB more memory and half the speed.
+            .with_auto_device(AutoDevicePolicy::PreferCPU)?
             .with_optimization_level(GraphOptimizationLevel::Level3)?
             .with_execution_providers(providers)?
             .with_parallel_execution(true)?;

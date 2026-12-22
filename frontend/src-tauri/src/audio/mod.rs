@@ -45,7 +45,6 @@ pub mod constants;
 
 // Retranscription module (re-process stored audio with different settings)
 pub mod retranscription;
-pub mod speaker_transcription;
 
 // Import module (import external audio files as new meetings)
 pub mod import;

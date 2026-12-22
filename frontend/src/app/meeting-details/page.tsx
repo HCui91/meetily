@@ -10,8 +10,6 @@ import { LoaderIcon } from "lucide-react";
 import { useConfig } from "@/contexts/ConfigContext";
 import { usePaginatedTranscripts } from "@/hooks/usePaginatedTranscripts";
 import { parseSummaryContent } from "@/lib/summary-content";
-import { useIsLabellingSpeakers } from "@/lib/speaker-labels";
-import { listen } from "@tauri-apps/api/event";
 
 interface MeetingDetailsResponse {
   id: string;
@@ -51,18 +49,6 @@ function MeetingDetailsContent() {
     refetch,
     error: transcriptError,
   } = usePaginatedTranscripts({ meetingId: meetingId || '' });
-
-  const isLabellingSpeakers = useIsLabellingSpeakers(meetingId);
-
-  // Show the new transcript when a background job has replaced it.
-  useEffect(() => {
-    const subscription = listen<{ meeting_id: string }>('retranscription-complete', ({ payload }) => {
-      if (payload.meeting_id === meetingId) refetch();
-    });
-    return () => {
-      subscription.then((unlisten) => unlisten());
-    };
-  }, [meetingId, refetch]);
 
   // Check if gemma3:1b model is available in Ollama
   const checkForGemmaModel = useCallback(async (): Promise<boolean> => {
@@ -244,7 +230,6 @@ function MeetingDetailsContent() {
       // 2. No summary exists
       // 3. Meeting has transcripts
       // 4. Haven't checked yet
-      // 5. No speaker names are on their way, so the summary can use them
       if (
         meetingDetails &&
         !isLoading &&
@@ -252,8 +237,7 @@ function MeetingDetailsContent() {
         meetingSummary === null &&
         meetingDetails.transcripts &&
         meetingDetails.transcripts.length > 0 &&
-        !hasCheckedAutoGen &&
-        !isLabellingSpeakers
+        !hasCheckedAutoGen
       ) {
         console.log('No summary found, checking for auto-generation...');
         await setupAutoGeneration();
@@ -261,7 +245,7 @@ function MeetingDetailsContent() {
     };
 
     checkAutoGen();
-  }, [meetingDetails, meetingSummary, summaryResponse, isLoading, hasCheckedAutoGen, setupAutoGeneration, isLabellingSpeakers]);
+  }, [meetingDetails, meetingSummary, summaryResponse, isLoading, hasCheckedAutoGen, setupAutoGeneration]);
 
   if (error) {
     return (

@@ -1,5 +1,6 @@
 //! The model files. Each one is pinned by revision, size and SHA-256.
 
+use super::COHERE;
 use anyhow::{anyhow, Context, Result};
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
@@ -8,51 +9,79 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-/// Shown in the settings and saved as the model name.
-pub const MODEL_NAME: &str = "cohere-transcribe-2.0-nano-int8";
-
-const BASE_URL: &str = "https://huggingface.co/altunenes/parakeet-rs/resolve/6dc29320cd91b7f89552bd27cf2042faebc65f70";
-const ASR_DIR: &str = "cohere-transcribe-2.0-nano";
-const DIARIZATION_FILE: &str = "nemotron-3-diarization/nemotron3_diar_v3.onnx";
-
 /// No data for this long counts as a failed download.
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct ModelFile {
-    /// Path below both the base URL and the model folder.
+    /// Path below both the source URL and the model folder.
     pub path: &'static str,
     pub bytes: u64,
     pub sha256: &'static str,
 }
 
+pub struct ModelSpec {
+    pub provider: &'static str,
+    /// Saved as the model name in the transcript settings.
+    pub name: &'static str,
+    /// Folder of the model below the app's model folder.
+    pub dir: &'static str,
+    pub source_url: &'static str,
+    pub files: &'static [ModelFile],
+}
+
 #[rustfmt::skip]
-pub const FILES: &[ModelFile] = &[
-    ModelFile { path: "cohere-transcribe-2.0-nano/tokenizer.json", bytes: 1_816_684, sha256: "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5" },
-    ModelFile { path: "cohere-transcribe-2.0-nano/alignment_tokenizer.json", bytes: 1_639_617, sha256: "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587" },
-    ModelFile { path: "cohere-transcribe-2.0-nano/alignment_head.onnx", bytes: 73_031, sha256: "da12d5e4d343214c5860d3ef2a5f9ff2e50d4a2929710481f3008e10bc1df807" },
-    ModelFile { path: "cohere-transcribe-2.0-nano/alignment_head.onnx_data", bytes: 53_794_260, sha256: "8f1bc199e70849b6cca9fb3d67347461862bb29b186d1f2465c450a3148c5bf4" },
-    ModelFile { path: "cohere-transcribe-2.0-nano/decoder_model_merged_quantized.onnx", bytes: 391_513, sha256: "6dc858824f42bb568564b9f235d0bdcccd6eb1ba86de68be03847599a7e26737" },
-    ModelFile { path: "cohere-transcribe-2.0-nano/decoder_model_merged_quantized.onnx.data", bytes: 142_659_584, sha256: "41ef98c07d8549598ab5c7cf16699a4673d45f1f0071f8ad0a59cbbb9d1fdab8" },
-    ModelFile { path: "cohere-transcribe-2.0-nano/encoder_model_quantized.onnx", bytes: 3_800_514, sha256: "818eae6e5d52019a98c537c68150d796d3b5a725307c52e7a9f2e988a317b654" },
-    ModelFile { path: "cohere-transcribe-2.0-nano/encoder_model_quantized.onnx.data", bytes: 527_570_944, sha256: "b2e99e5d39c41d1d6868a8d7cab7f7533538eb72f05e5fd7fe86d12ec02a6272" },
-    ModelFile { path: DIARIZATION_FILE, bytes: 402_167_515, sha256: "c32d6056f1ca52bdd50a74e1e7c66d91e5147bc29f19ffa4c39cbe5452397d15" },
+pub const MODELS: &[ModelSpec] = &[
+    ModelSpec {
+        provider: COHERE,
+        name: "cohere-transcribe-2.0-nano-int8",
+        dir: "cohere/cohere-transcribe-2.0-nano",
+        source_url: "https://huggingface.co/altunenes/parakeet-rs/resolve/6dc29320cd91b7f89552bd27cf2042faebc65f70/cohere-transcribe-2.0-nano",
+        files: &[
+            ModelFile { path: "tokenizer.json", bytes: 1_816_684, sha256: "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5" },
+            ModelFile { path: "decoder_model_merged_quantized.onnx", bytes: 391_513, sha256: "6dc858824f42bb568564b9f235d0bdcccd6eb1ba86de68be03847599a7e26737" },
+            ModelFile { path: "decoder_model_merged_quantized.onnx.data", bytes: 142_659_584, sha256: "41ef98c07d8549598ab5c7cf16699a4673d45f1f0071f8ad0a59cbbb9d1fdab8" },
+            ModelFile { path: "encoder_model_quantized.onnx", bytes: 3_800_514, sha256: "818eae6e5d52019a98c537c68150d796d3b5a725307c52e7a9f2e988a317b654" },
+            ModelFile { path: "encoder_model_quantized.onnx.data", bytes: 527_570_944, sha256: "b2e99e5d39c41d1d6868a8d7cab7f7533538eb72f05e5fd7fe86d12ec02a6272" },
+        ],
+    },
+    #[cfg(target_os = "macos")]
+    ModelSpec {
+        provider: super::QWEN,
+        name: "qwen3-asr-0.6b",
+        dir: "qwen/qwen3-asr-0.6b",
+        source_url: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B/resolve/5eb144179a02acc5e5ba31e748d22b0cf3e303b0",
+        files: &[
+            ModelFile { path: "vocab.json", bytes: 2_776_833, sha256: "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910" },
+            ModelFile { path: "merges.txt", bytes: 1_671_853, sha256: "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5" },
+            ModelFile { path: "model.safetensors", bytes: 1_876_091_704, sha256: "79d6cbd4c98c7bbffe9db2edac07f56cd6637d0d5944b27f6c2b8353840323ea" },
+        ],
+    },
+    #[cfg(target_os = "macos")]
+    ModelSpec {
+        provider: super::QWEN,
+        name: "qwen3-asr-1.7b",
+        dir: "qwen/qwen3-asr-1.7b",
+        source_url: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5",
+        files: &[
+            ModelFile { path: "vocab.json", bytes: 2_776_833, sha256: "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910" },
+            ModelFile { path: "merges.txt", bytes: 1_671_853, sha256: "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5" },
+            ModelFile { path: "model-00002-of-00002.safetensors", bytes: 478_200_688, sha256: "6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc" },
+            ModelFile { path: "model-00001-of-00002.safetensors", bytes: 4_220_320_824, sha256: "a4cd1f1a04d90b757dc7f7dd26254e69a013b19e80efe590a83c6a3bde8608d6" },
+        ],
+    },
 ];
+
+pub fn find(name: &str) -> Option<&'static ModelSpec> {
+    MODELS.iter().find(|model| model.name == name)
+}
 
 pub fn total_bytes(files: &[ModelFile]) -> u64 {
     files.iter().map(|file| file.bytes).sum()
 }
 
-pub fn asr_dir(root: &Path) -> PathBuf {
-    root.join(ASR_DIR)
-}
-
-pub fn diarization_file(root: &Path) -> PathBuf {
-    root.join(DIARIZATION_FILE)
-}
-
 /// All files are there with the right size. The hash is checked once, on download.
-pub fn all_present(root: &Path, files: &[ModelFile]) -> bool {
-    files.iter().all(|file| has_size(&root.join(file.path), file.bytes))
+pub fn all_present(dir: &Path, files: &[ModelFile]) -> bool {
+    files.iter().all(|file| has_size(&dir.join(file.path), file.bytes))
 }
 
 fn has_size(path: &Path, bytes: u64) -> bool {
@@ -72,19 +101,20 @@ pub enum Outcome {
     Cancelled,
 }
 
-/// Download what is missing. Partial files stay on disk, so a later call resumes.
+/// Download what is missing into `dir`. Partial files stay on disk, so a later call resumes.
 pub async fn download(
-    root: &Path,
+    dir: &Path,
+    model: &ModelSpec,
     cancel: &CancellationToken,
     on_progress: impl FnMut(Progress),
 ) -> Result<Outcome> {
-    download_from(BASE_URL, FILES, root, cancel, on_progress).await
+    download_from(model.source_url, model.files, dir, cancel, on_progress).await
 }
 
 async fn download_from(
     base_url: &str,
     files: &[ModelFile],
-    root: &Path,
+    dir: &Path,
     cancel: &CancellationToken,
     mut on_progress: impl FnMut(Progress),
 ) -> Result<Outcome> {
@@ -98,7 +128,7 @@ async fn download_from(
     let mut last_report: Option<Instant> = None;
 
     for file in files {
-        let target = root.join(file.path);
+        let target = dir.join(file.path);
         if has_size(&target, file.bytes) {
             done += file.bytes;
             continue;
@@ -234,6 +264,14 @@ mod tests {
 
     fn spec(sha256: &'static str) -> [ModelFile; 1] {
         [ModelFile { path: "a/file.bin", bytes: BODY.len() as u64, sha256 }]
+    }
+
+    #[test]
+    fn model_names_and_folders_are_unique() {
+        for (index, model) in MODELS.iter().enumerate() {
+            assert!(crate::local_asr::provider(model.provider).is_some());
+            assert!(MODELS[index + 1..].iter().all(|other| other.name != model.name && other.dir != model.dir));
+        }
     }
 
     #[tokio::test]

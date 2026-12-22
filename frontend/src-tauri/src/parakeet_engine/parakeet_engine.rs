@@ -84,7 +84,20 @@ pub struct ModelInfo {
 #[derive(Clone, Copy)]
 struct ArtifactSpec {
     filename: &'static str,
+    /// Folder below the source URL, or empty.
+    source_dir: &'static str,
     exact_bytes: u64,
+}
+
+impl ArtifactSpec {
+    fn url(&self, base_url: &str) -> String {
+        let base_url = base_url.trim_end_matches('/');
+        if self.source_dir.is_empty() {
+            format!("{}/{}", base_url, self.filename)
+        } else {
+            format!("{}/{}/{}", base_url, self.source_dir, self.filename)
+        }
+    }
 }
 
 struct ModelSpec {
@@ -104,17 +117,32 @@ impl ModelSpec {
 }
 
 const PARAKEET_V3_ARTIFACTS: &[ArtifactSpec] = &[
-    ArtifactSpec { filename: "encoder-model.int8.onnx", exact_bytes: 652_183_999 },
-    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", exact_bytes: 18_202_004 },
-    ArtifactSpec { filename: "nemo128.onnx", exact_bytes: 139_764 },
-    ArtifactSpec { filename: "vocab.txt", exact_bytes: 93_939 },
+    ArtifactSpec { filename: "encoder-model.int8.onnx", source_dir: "", exact_bytes: 652_183_999 },
+    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", source_dir: "", exact_bytes: 18_202_004 },
+    ArtifactSpec { filename: "nemo128.onnx", source_dir: "", exact_bytes: 139_764 },
+    ArtifactSpec { filename: "vocab.txt", source_dir: "", exact_bytes: 93_939 },
 ];
 
 const PARAKEET_V2_ARTIFACTS: &[ArtifactSpec] = &[
-    ArtifactSpec { filename: "encoder-model.int8.onnx", exact_bytes: 652_184_014 },
-    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", exact_bytes: 8_998_286 },
-    ArtifactSpec { filename: "nemo128.onnx", exact_bytes: 139_764 },
-    ArtifactSpec { filename: "vocab.txt", exact_bytes: 9_384 },
+    ArtifactSpec { filename: "encoder-model.int8.onnx", source_dir: "", exact_bytes: 652_184_014 },
+    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", source_dir: "", exact_bytes: 8_998_286 },
+    ArtifactSpec { filename: "nemo128.onnx", source_dir: "", exact_bytes: 139_764 },
+    ArtifactSpec { filename: "vocab.txt", source_dir: "", exact_bytes: 9_384 },
+];
+
+// This export needs a newer ONNX Runtime than 1.22, the version bundled on Windows.
+const PARAKEET_ULTRA_ARTIFACTS: &[ArtifactSpec] = &[
+    ArtifactSpec { filename: "encoder-model.int8.onnx", source_dir: "int8", exact_bytes: 649_431_593 },
+    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", source_dir: "int8", exact_bytes: 18_203_490 },
+    ArtifactSpec { filename: "nemo128.onnx", source_dir: "", exact_bytes: 139_764 },
+    ArtifactSpec { filename: "vocab.txt", source_dir: "", exact_bytes: 93_939 },
+];
+
+const ORUKEET_ARTIFACTS: &[ArtifactSpec] = &[
+    ArtifactSpec { filename: "encoder-model.int8.onnx", source_dir: "", exact_bytes: 653_182_378 },
+    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", source_dir: "", exact_bytes: 18_202_844 },
+    ArtifactSpec { filename: "nemo128.onnx", source_dir: "", exact_bytes: 139_764 },
+    ArtifactSpec { filename: "vocab.txt", source_dir: "", exact_bytes: 93_939 },
 ];
 
 const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
@@ -135,6 +163,24 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
         description: "Previous version with int8 quantization, good balance of speed and accuracy",
         source_base_url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/0bbb45a3365852604aef28b538a8f066f4ccaa85",
         artifacts: PARAKEET_V2_ARTIFACTS,
+    },
+    ModelSpec {
+        name: "parakeet-ultra-int8",
+        size_mb: 668,
+        quantization: QuantizationType::Int8,
+        speed: "Ultra Fast (v3)",
+        description: "Parakeet v3 tuned further by Moondream, 25 languages",
+        source_base_url: "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx/resolve/1024c48eabd5238be40858ec784ddd2c67ab0a5a",
+        artifacts: PARAKEET_ULTRA_ARTIFACTS,
+    },
+    ModelSpec {
+        name: "orukeet-v0.1.0-int8",
+        size_mb: 672,
+        quantization: QuantizationType::Int8,
+        speed: "Ultra Fast (v3)",
+        description: "Parakeet v3 tuned further by Oruk, 25 languages",
+        source_base_url: "https://huggingface.co/oruk/orukeet/resolve/1fb87865d4f49b9b8b805e8c70d38200a229a07d/onnx/combined-v0.1.0-int8",
+        artifacts: ORUKEET_ARTIFACTS,
     },
 ];
 
@@ -902,7 +948,7 @@ impl ParakeetEngine {
                 continue;
             }
 
-            let file_url = format!("{}/{}", base_url.trim_end_matches('/'), artifact.filename);
+            let file_url = artifact.url(base_url);
             let range_start = (local_bytes > 0 && local_bytes < artifact.exact_bytes)
                 .then_some(local_bytes);
             let response = self
@@ -1232,10 +1278,10 @@ mod tests {
     use tokio::sync::oneshot;
     const TEST_MODEL_NAME: &str = "parakeet-test";
     const SMALL_ARTIFACTS: &[ArtifactSpec] = &[
-        ArtifactSpec { filename: "encoder.bin", exact_bytes: 4 },
-        ArtifactSpec { filename: "decoder.bin", exact_bytes: 3 },
-        ArtifactSpec { filename: "nemo.bin", exact_bytes: 2 },
-        ArtifactSpec { filename: "vocab.txt", exact_bytes: 1 },
+        ArtifactSpec { filename: "encoder.bin", source_dir: "", exact_bytes: 4 },
+        ArtifactSpec { filename: "decoder.bin", source_dir: "", exact_bytes: 3 },
+        ArtifactSpec { filename: "nemo.bin", source_dir: "", exact_bytes: 2 },
+        ArtifactSpec { filename: "vocab.txt", source_dir: "", exact_bytes: 1 },
     ];
     const SMALL_MODEL_SPECS: &[ModelSpec] = &[ModelSpec {
         name: TEST_MODEL_NAME,
@@ -1372,6 +1418,13 @@ mod tests {
             .expect("test model remains registered")
             .status
             .clone()
+    }
+
+    #[test]
+    fn artifact_url_includes_the_source_folder() {
+        let artifact = |source_dir| ArtifactSpec { filename: "a.onnx", source_dir, exact_bytes: 1 };
+        assert_eq!(artifact("").url("https://host/rev/"), "https://host/rev/a.onnx");
+        assert_eq!(artifact("int8").url("https://host/rev"), "https://host/rev/int8/a.onnx");
     }
 
     #[tokio::test]
@@ -1561,6 +1614,7 @@ mod tests {
     async fn cancelled_near_complete_artifact_is_resumed_on_retry() {
         const ARTIFACTS: &[ArtifactSpec] = &[ArtifactSpec {
             filename: "near.bin",
+            source_dir: "",
             exact_bytes: 100,
         }];
         const PREFIX: &[u8] = &[b'A'; 99];
@@ -1654,6 +1708,7 @@ mod tests {
     async fn range_ignored_replaces_partial_with_honest_progress() {
         const ARTIFACTS: &[ArtifactSpec] = &[ArtifactSpec {
             filename: "model.bin",
+            source_dir: "",
             exact_bytes: 4,
         }];
         let (_temp_dir, engine, model_dir) = test_engine().await;
@@ -1697,6 +1752,7 @@ mod tests {
     async fn range_416_retries_fresh_with_honest_progress() {
         const ARTIFACTS: &[ArtifactSpec] = &[ArtifactSpec {
             filename: "model.bin",
+            source_dir: "",
             exact_bytes: 4,
         }];
         let (_temp_dir, engine, model_dir) = test_engine().await;
@@ -1742,10 +1798,12 @@ mod tests {
         const ARTIFACTS: &[ArtifactSpec] = &[
             ArtifactSpec {
                 filename: "complete.bin",
+                source_dir: "",
                 exact_bytes: 1,
             },
             ArtifactSpec {
                 filename: "target.bin",
+                source_dir: "",
                 exact_bytes: 4,
             },
         ];
@@ -1885,6 +1943,7 @@ mod tests {
     async fn cancellation_wins_before_terminal_commit() {
         const ARTIFACTS: &[ArtifactSpec] = &[ArtifactSpec {
             filename: "model.bin",
+            source_dir: "",
             exact_bytes: 4,
         }];
         let (_temp_dir, engine, model_dir) = test_engine().await;
