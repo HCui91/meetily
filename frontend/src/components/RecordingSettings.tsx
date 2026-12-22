@@ -215,10 +215,10 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
 
           <div className="p-4 border rounded-lg bg-blue-50">
             <div className="text-sm text-blue-800">
-              <strong>File Format:</strong> Opus, 32 kbps mono (about 14 MB per hour)
+              <strong>File Format:</strong> Opus, 48 kbps stereo (about 25 MB per hour)
             </div>
             <div className="text-xs text-blue-600 mt-1">
-              Each meeting folder holds its recording as audio.opus. Play it with VLC, IINA or a web browser.
+              Each meeting folder holds its recording as audio.opus: your microphone on the left channel, system audio on the right.
             </div>
           </div>
         </div>

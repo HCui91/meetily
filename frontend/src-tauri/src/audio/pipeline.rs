@@ -415,6 +415,40 @@ impl ProfessionalAudioMixer {
     }
 }
 
+// interleave_mic_system writes exactly two channels.
+const _: () = assert!(super::constants::RECORDING_CHANNELS == 2);
+
+/// Interleave mic (left) and system (right) into one stereo buffer.
+/// Pads the shorter window with silence and clamps each sample to ±1.
+fn interleave_mic_system(mic_window: &[f32], sys_window: &[f32]) -> Vec<f32> {
+    let frames = mic_window.len().max(sys_window.len());
+    let mut stereo = Vec::with_capacity(frames * 2);
+    for i in 0..frames {
+        let mic = mic_window.get(i).copied().unwrap_or(0.0);
+        let sys = sys_window.get(i).copied().unwrap_or(0.0);
+        stereo.push(mic.clamp(-1.0, 1.0));
+        stereo.push(sys.clamp(-1.0, 1.0));
+    }
+    stereo
+}
+
+#[cfg(test)]
+mod stereo_tests {
+    use super::interleave_mic_system;
+
+    #[test]
+    fn mic_goes_left_and_system_right() {
+        let stereo = interleave_mic_system(&[0.1, 0.2], &[-0.3, -0.4]);
+        assert_eq!(stereo, vec![0.1, -0.3, 0.2, -0.4]);
+    }
+
+    #[test]
+    fn shorter_window_is_padded_and_peaks_clamped() {
+        let stereo = interleave_mic_system(&[1.5], &[0.5, -2.0]);
+        assert_eq!(stereo, vec![1.0, 0.5, 0.0, -1.0]);
+    }
+}
+
 /// Simplified audio capture without broadcast channels
 #[derive(Clone)]
 pub struct AudioCapture {
@@ -1164,14 +1198,15 @@ impl AudioPipeline {
             Err(error) => self.log_stats.record_vad_failure(VadOperation::Process, &error),
         }
 
-        // STEP 4: Send mixed audio for recording (WAV file)
+        // STEP 4: Send stereo audio for recording (left = mic, right = system).
+        // Transcription above still gets the mixed signal.
         if let Some(ref sender) = self.recording_sender_for_mixed {
             let recording_chunk = AudioChunk {
-                data: mixed_with_gain.clone(),
+                data: interleave_mic_system(mic_window, sys_window),
                 sample_rate: self.sample_rate,
                 timestamp,
                 chunk_id: self.chunk_id_counter,
-                device_type: DeviceType::Microphone,  // Mixed audio
+                device_type: DeviceType::Microphone, // Stereo: mic left, system right
             };
             let _ = sender.send(recording_chunk);
         }

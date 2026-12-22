@@ -6,7 +6,7 @@ use super::recording_state::AudioChunk;
 use serde::{Serialize, Deserialize};
 
 use super::ffmpeg::find_ffmpeg_path;
-use super::constants::{RECORDING_EXTENSION, RECORDING_FILE_NAME};
+use super::constants::{RECORDING_CHANNELS, RECORDING_EXTENSION, RECORDING_FILE_NAME};
 
 /// Checkpoint extensions, current format first. `mp4` covers checkpoints
 /// left behind by builds that recorded AAC.
@@ -21,7 +21,7 @@ fn checkpoint_file_name(index: u32) -> String {
     format!("audio_chunk_{:03}.{}", index, RECORDING_EXTENSION)
 }
 
-/// Audio data without device type (we only store mixed audio)
+/// Interleaved stereo audio (left = mic, right = system)
 #[derive(Clone)]
 struct AudioData {
     data: Vec<f32>,
@@ -32,7 +32,7 @@ struct AudioData {
 /// to minimize memory usage and enable crash recovery
 pub struct IncrementalAudioSaver {
     checkpoint_buffer: Vec<AudioData>,
-    checkpoint_interval_samples: usize,  // 30s at 48kHz = 1,440,000 samples
+    checkpoint_interval_samples: usize,  // 30s of interleaved stereo at 48kHz = 2,880,000 samples
     checkpoint_count: u32,
     checkpoints_dir: PathBuf,
     meeting_folder: PathBuf,
@@ -55,7 +55,7 @@ impl IncrementalAudioSaver {
 
         Ok(Self {
             checkpoint_buffer: Vec::new(),
-            checkpoint_interval_samples: sample_rate as usize * 30, // 30 seconds
+            checkpoint_interval_samples: sample_rate as usize * RECORDING_CHANNELS as usize * 30, // 30 seconds
             checkpoint_count: 0,
             checkpoints_dir,
             meeting_folder,
@@ -110,11 +110,12 @@ impl IncrementalAudioSaver {
         encode_single_audio(
             bytemuck::cast_slice(&audio_data),
             self.sample_rate,
-            1,  // mono
+            RECORDING_CHANNELS,
             &checkpoint_path
         )?;
 
-        let duration_seconds = audio_data.len() as f32 / self.sample_rate as f32;
+        let duration_seconds =
+            audio_data.len() as f32 / (self.sample_rate as f32 * RECORDING_CHANNELS as f32);
         self.checkpoint_count += 1;
 
         info!("Saved checkpoint {}: {:.2}s of audio ({} samples)",
@@ -458,7 +459,7 @@ mod tests {
         // Add 60 seconds worth of audio (should create 2 checkpoints)
         for i in 0..120 {  // 120 chunks of 0.5s each
             let chunk = AudioChunk {
-                data: vec![0.5f32; 24000],  // 0.5s at 48kHz
+                data: vec![0.5f32; 48000],  // 0.5s of interleaved stereo at 48kHz
                 sample_rate: 48000,
                 timestamp: i as f64 * 0.5,  // timestamp in seconds
                 chunk_id: i as u64,
@@ -474,6 +475,11 @@ mod tests {
         let final_path = saver.finalize().await.unwrap();
         assert!(final_path.exists());
         assert_eq!(final_path.file_name().unwrap(), RECORDING_FILE_NAME);
+
+        // The merged file keeps both channels and the full 60 s
+        let decoded = crate::audio::decoder::decode_audio_file(&final_path).unwrap();
+        assert_eq!(decoded.channels, RECORDING_CHANNELS);
+        assert!((decoded.duration_seconds - 60.0).abs() < 0.5, "{}", decoded.duration_seconds);
 
         // Verify checkpoints directory deleted
         assert!(!meeting_folder.join(".checkpoints").exists());

@@ -12,5 +12,10 @@ pub const RECORDING_EXTENSION: &str = "opus";
 /// File name of the merged recording inside a meeting folder.
 pub const RECORDING_FILE_NAME: &str = "audio.opus";
 
-/// Opus bitrate for mono meeting audio (about 14 MB per hour).
-pub const RECORDING_OPUS_BITRATE: &str = "32k";
+/// Channels in a meeting recording: left = microphone, right = system.
+/// Keeping the two apart lets later steps tell "you" from remote speakers.
+pub const RECORDING_CHANNELS: u16 = 2;
+
+/// Opus bitrate for the stereo recording (about 25 MB per hour). Tested
+/// with two different voices: no audible bleed between channels.
+pub const RECORDING_OPUS_BITRATE: &str = "48k";
