@@ -20,7 +20,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
-import { LANGUAGES } from '@/constants/languages';
+import { COHERE_LANGUAGES, LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import Analytics from '@/lib/analytics';
 
@@ -93,6 +93,17 @@ export function RetranscribeDialog({
     return availableModels.find(m => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
   const isParakeetModel = selectedModelDetails?.provider === 'parakeet';
+  const isCohereModel = selectedModelDetails?.provider === 'cohere';
+  const languages = isCohereModel
+    ? LANGUAGES.filter((lang) => COHERE_LANGUAGES.includes(lang.code) || lang.code === 'auto')
+      .map((lang) => (lang.code === 'auto' ? { ...lang, name: 'Automatic (English)' } : lang))
+    : LANGUAGES;
+
+  useEffect(() => {
+    if (isCohereModel && selectedLang !== 'auto' && !COHERE_LANGUAGES.includes(selectedLang)) {
+      setSelectedLang('auto');
+    }
+  }, [isCohereModel, selectedLang]);
 
   useEffect(() => {
     if (isParakeetModel && selectedLang !== 'auto') {
@@ -312,7 +323,7 @@ export function RetranscribeDialog({
                     <SelectValue placeholder="Select language" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60">
-                    {LANGUAGES.map((lang) => (
+                    {languages.map((lang) => (
                       <SelectItem key={lang.code} value={lang.code}>
                         {lang.name}
                       </SelectItem>

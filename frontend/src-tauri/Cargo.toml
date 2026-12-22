@@ -100,10 +100,15 @@ nnnoiseless = "0.5"
 # NOTE: whisper-rs is declared in platform-specific sections below (macOS/Windows/Linux)
 # to ensure correct GPU features are enabled per platform
 futures-util = "0.3"
-silero_rs = { git = "https://github.com/emotechlab/silero-rs", rev = "26a6460", package = "silero" }
+sha2 = "0.10"
+silero_rs = { path = "vendor/silero-rs", package = "silero" }
 
 # Parakeet (ONNX-based fast transcription) dependencies
-ort = { version = "2.0.0-rc.10" }  # ONNX Runtime for Parakeet models
+# Every user of ONNX Runtime must share one ort version (parakeet-rs pins it) and
+# the environment from onnx_env.rs. Default features are off because they ask for
+# api-31, and the bundled Windows DLL is 1.22 (api-22).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-22"] }
+parakeet-rs = { version = "=0.5.0", default-features = false, features = ["cpu", "cohere", "sortformer"] }
 thiserror = "2.0.16"                # Error handling for Parakeet
 
 # Async
@@ -131,7 +136,7 @@ sysinfo = "0.32"
 lazy_static = { version = "1.4.0" }
 realfft = "3.4.0"
 regex = "1.11.0"
-ndarray = "0.16"
+ndarray = "0.17"
 bytes = { version = "1.9.0", features = ["serde"] }
 
 esaxx-rs = "0.1.10"
@@ -185,7 +190,7 @@ whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
 #   --features openblas (OpenBLAS optimization, requires BLAS_INCLUDE_DIRS)
 [target.'cfg(target_os = "windows")'.dependencies]
 whisper-rs = { version = "0.13.2", features = ["raw-api"] }
-ort = { version = "2.0.0-rc.10", features = ["load-dynamic"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-22", "load-dynamic"] }
 futures-channel = "0.3.31"
 
 # Linux-specific dependencies

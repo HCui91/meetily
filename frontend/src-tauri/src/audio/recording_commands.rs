@@ -1072,6 +1072,7 @@ async fn stop_recording_for_session<R: Runtime>(
                 warn!("⚠️ No Parakeet engine found to unload model");
             }
         }
+        Some(crate::cohere_engine::PROVIDER) => crate::cohere_engine::commands::unload().await,
         _ => {
             // Default to Whisper
             info!("🎤 Unloading Whisper model...");

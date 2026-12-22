@@ -36,7 +36,7 @@ graph TD
 
 *   **Tauri Core:** The heart of the application, responsible for managing the window, handling events, and exposing the Rust core to the frontend.
 *   **Audio Engine:** Captures audio from the microphone and system, processes it, and prepares it for transcription.
-*   **Transcription Engine:** Uses local speech-to-text models (Whisper or Parakeet) to transcribe the captured audio. It can be accelerated with a GPU.
+*   **Transcription Engine:** Uses local speech-to-text models (Whisper, Parakeet or Cohere Transcribe) to transcribe the captured audio. It can be accelerated with a GPU.
 *   **Database:** A local SQLite database that stores meeting metadata, transcripts, and summaries.
 *   **Summary Engine:** Generates meeting summaries using various Large Language Models (LLMs), including local models via Ollama.
 
@@ -72,5 +72,9 @@ For audio changes, start in the relevant subsystem:
 ## Transcription and Model Management
 
 Local speech recognition is implemented through the Whisper and Parakeet providers under [audio/transcription/](../frontend/src-tauri/src/audio/transcription/). Whisper model discovery, downloads, loading, and cached context are managed by [whisper_engine.rs](../frontend/src-tauri/src/whisper_engine/whisper_engine.rs).
+
+Cohere Transcribe lives in [cohere_engine/](../frontend/src-tauri/src/cohere_engine/). Live transcription gives text only. Retranscription and import go through [speaker_transcription.rs](../frontend/src-tauri/src/audio/speaker_transcription.rs), which also runs NVIDIA Nemotron-3-Diarization and gives each word the speaker whose time span overlaps it most. Recordings made by the app keep the microphone and system channels apart for this. The label is stored in `transcripts.speaker`. After a recording, the frontend starts this pass by itself unless the user turned it off.
+
+All ONNX models share one environment from [onnx_env.rs](../frontend/src-tauri/src/onnx_env.rs), because `ort` allows one per process.
 
 Model directories and acceleration behavior depend on application configuration and the compiled backend. Use the current initialization and loading code as the source of truth rather than hardcoding storage paths or assuming runtime GPU fallback. See the [build instructions](BUILDING.md) and [GPU acceleration guide](GPU_ACCELERATION.md) for platform setup.

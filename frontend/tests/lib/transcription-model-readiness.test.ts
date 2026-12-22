@@ -22,6 +22,14 @@ describe('transcription model readiness', () => {
     });
   });
 
+  test('uses Cohere commands when Cohere is the configured provider', () => {
+    expect(getProviderCommands('cohere')).toEqual({
+      initialize: 'cohere_init',
+      hasAvailableModels: 'cohere_has_available_models',
+      getAvailableModels: 'cohere_get_available_models',
+    });
+  });
+
   test('does not silently treat an unsupported provider as Parakeet', () => {
     expect(getProviderCommands('deepgram')).toBeNull();
   });

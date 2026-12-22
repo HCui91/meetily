@@ -45,12 +45,14 @@ pub mod database;
 pub mod doodle;
 pub mod notifications;
 pub mod ollama;
+mod onnx_env;
 pub mod onboarding;
 pub mod openai;
 pub mod anthropic;
 pub mod groq;
 pub mod openrouter;
 pub mod parakeet_engine;
+pub mod cohere_engine;
 pub mod state;
 pub mod summary;
 pub mod tray;
@@ -602,12 +604,7 @@ pub fn run() {
                 tauri::path::BaseDirectory::Resource,
             ) {
                 Ok(runtime_path) => {
-                    match catch_onnx_runtime_init(|| {
-                        ort::init_from(runtime_path.to_string_lossy().into_owned())
-                            .with_telemetry(false)
-                            .commit()
-                            .map(|_| ())
-                    }) {
+                    match catch_onnx_runtime_init(|| onnx_env::init_from_library(&runtime_path)) {
                         Ok(()) => log::info!(
                             "Initialized bundled ONNX Runtime from {}",
                             runtime_path.display()
@@ -666,6 +663,8 @@ pub fn run() {
                     log::error!("Failed to initialize Whisper engine on startup: {}", e);
                 }
             });
+
+            cohere_engine::commands::set_models_directory(_app.handle());
 
             // Set Parakeet models directory
             parakeet_engine::commands::set_models_directory(&_app.handle());
@@ -789,6 +788,12 @@ pub fn run() {
             parakeet_engine::commands::parakeet_cancel_download,
             parakeet_engine::commands::parakeet_delete_corrupted_model,
             parakeet_engine::commands::open_parakeet_models_folder,
+            cohere_engine::commands::cohere_init,
+            cohere_engine::commands::cohere_get_available_models,
+            cohere_engine::commands::cohere_has_available_models,
+            cohere_engine::commands::cohere_download_model,
+            cohere_engine::commands::cohere_cancel_download,
+            cohere_engine::commands::cohere_delete_model,
             // Parallel processing commands
             whisper_engine::parallel_commands::initialize_parallel_processor,
             whisper_engine::parallel_commands::start_parallel_processing,

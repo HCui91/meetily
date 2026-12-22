@@ -135,10 +135,16 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
+        crate::cohere_engine::PROVIDER => {
+            crate::cohere_engine::commands::prepare_for_recording().await.map_err(|e| {
+                warn!("Cohere Transcribe is not ready: {}", e);
+                e
+            })
+        }
         other => {
             warn!("❌ Unsupported transcription provider for local recording: {}", other);
             Err(format!(
-                "Provider '{}' is not supported for local transcription. Please select 'localWhisper' or 'parakeet'.",
+                "Provider '{}' is not supported for local transcription. Please select 'cohere', 'localWhisper' or 'parakeet'.",
                 other
             ))
         }
@@ -211,6 +217,12 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                     Err("Parakeet engine not initialized. This should not happen after validation.".to_string())
                 }
             }
+        }
+        crate::cohere_engine::PROVIDER => {
+            let engine = crate::cohere_engine::commands::engine()?;
+            Ok(TranscriptionEngine::Provider(Arc::new(
+                super::cohere_provider::CohereProvider::new(engine),
+            )))
         }
         "localWhisper" | _ => {
             info!("🎤 Initializing Whisper transcription engine");

@@ -266,19 +266,18 @@ pub async fn start_import<R: Runtime>(
     // Reset cancellation flag
     IMPORT_CANCELLED.store(false, Ordering::SeqCst);
 
-    let use_parakeet = provider.as_deref() == Some("parakeet");
     let result = run_import(
         app.clone(),
         source_path,
         title,
         language,
         model,
-        provider,
+        provider.clone(),
     )
     .await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    super::common::unload_engine_after_batch(provider.as_deref()).await;
 
     // Guard will automatically clear flag on drop
     // No need for manual: IMPORT_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -394,11 +393,112 @@ async fn run_import<R: Runtime>(
         duration_seconds, decoded.sample_rate, decoded.channels
     );
 
-    emit_progress(&app, "resampling", 20, "Converting audio format...");
+    let segments = if provider.as_deref() == Some(crate::cohere_engine::PROVIDER) {
+        let app_for_progress = app.clone();
+        let result = super::common::transcribe_file_with_speakers(
+            decoded,
+            false,
+            language.as_deref(),
+            move |percent, message| {
+                // 20% to 85% of the whole job
+                emit_progress(&app_for_progress, "transcribing", 20 + percent * 65 / 100, message);
+                !IMPORT_CANCELLED.load(Ordering::SeqCst)
+            },
+        )
+        .await;
+        match result {
+            Ok(Some(segments)) => {
+                if segments.is_empty() {
+                    emit_no_speech_warning(&app);
+                }
+                segments
+            }
+            Ok(None) => {
+                let _ = std::fs::remove_dir_all(&meeting_folder);
+                return Err(anyhow!("Import cancelled"));
+            }
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&meeting_folder);
+                return Err(error);
+            }
+        }
+    } else {
+        transcribe_decoded(&app, &meeting_folder, decoded, language, model, use_parakeet).await?
+    };
+
+    emit_progress(&app, "saving", 85, "Creating meeting...");
+
+    // Save to database
+    let app_state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| anyhow!("App state not available"))?;
+
+    let meeting_id = create_meeting_with_transcripts(
+        app_state.db_manager.pool(),
+        &title,
+        &segments,
+        meeting_folder.to_string_lossy().to_string(),
+    )
+    .await?;
+
+    // Write transcripts.json and metadata.json to the meeting folder
+    emit_progress(&app, "saving", 90, "Writing transcript files...");
+
+    if let Err(e) = write_transcripts_json(&meeting_folder, &segments) {
+        warn!("Failed to write transcripts.json: {}", e);
+    }
+
+    if let Err(e) = write_import_metadata(
+        &meeting_folder,
+        &meeting_id,
+        &title,
+        duration_seconds,
+        &dest_filename,
+        "import",
+    ) {
+        warn!("Failed to write metadata.json: {}", e);
+    }
+
+    emit_progress(&app, "complete", 100, "Import complete");
+
+    Ok(ImportResult {
+        meeting_id,
+        title,
+        segments_count: segments.len(),
+        duration_seconds,
+    })
+}
+
+/// Tell the frontend that the meeting will have no transcript.
+fn emit_no_speech_warning<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.emit(
+        "import-warning",
+        ImportWarning {
+            warning: "No speech detected in audio file".to_string(),
+            details: Some(
+                "The file was imported successfully, but VAD did not detect any speech. \
+                 The meeting was created but contains no transcripts.".to_string()
+            ),
+        },
+    );
+}
+
+/// Transcribe decoded audio with Whisper or Parakeet, without speaker labels.
+async fn transcribe_decoded<R: Runtime>(
+    app: &AppHandle<R>,
+    meeting_folder: &Path,
+    decoded: crate::audio::decoder::DecodedAudio,
+    language: Option<String>,
+    model: Option<String>,
+    use_parakeet: bool,
+) -> Result<Vec<TranscriptSegment>> {
+    let duration_seconds = decoded.duration_seconds;
+
+    emit_progress(app, "resampling", 20, "Converting audio format...");
 
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
-        let _ = std::fs::remove_dir_all(&meeting_folder);
+        let _ = std::fs::remove_dir_all(meeting_folder);
         return Err(anyhow!("Import cancelled"));
     }
 
@@ -420,11 +520,11 @@ async fn run_import<R: Runtime>(
         audio_samples.len()
     );
 
-    emit_progress(&app, "vad", 25, "Detecting speech segments...");
+    emit_progress(app, "vad", 25, "Detecting speech segments...");
 
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
-        let _ = std::fs::remove_dir_all(&meeting_folder);
+        let _ = std::fs::remove_dir_all(meeting_folder);
         return Err(anyhow!("Import cancelled"));
     }
 
@@ -486,36 +586,26 @@ async fn run_import<R: Runtime>(
     if total_segments == 0 {
         warn!("No speech detected in audio");
 
-        // Emit warning to frontend
-        let _ = app.emit(
-            "import-warning",
-            ImportWarning {
-                warning: "No speech detected in audio file".to_string(),
-                details: Some(
-                    "The file was imported successfully, but VAD did not detect any speech. \
-                     The meeting was created but contains no transcripts.".to_string()
-                ),
-            },
-        );
+        emit_no_speech_warning(app);
         // Still create the meeting, just with no transcripts
     }
 
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
-        let _ = std::fs::remove_dir_all(&meeting_folder);
+        let _ = std::fs::remove_dir_all(meeting_folder);
         return Err(anyhow!("Import cancelled"));
     }
 
-    emit_progress(&app, "transcribing", 30, "Loading transcription engine...");
+    emit_progress(app, "transcribing", 30, "Loading transcription engine...");
 
     // Initialize the appropriate engine
     let whisper_engine = if !use_parakeet && total_segments > 0 {
-        Some(get_or_init_whisper(&app, model.as_deref()).await?)
+        Some(get_or_init_whisper(app, model.as_deref()).await?)
     } else {
         None
     };
     let parakeet_engine = if use_parakeet && total_segments > 0 {
-        Some(get_or_init_parakeet(&app, model.as_deref()).await?)
+        Some(get_or_init_parakeet(app, model.as_deref()).await?)
     } else {
         None
     };
@@ -551,14 +641,14 @@ async fn run_import<R: Runtime>(
 
     for (i, segment) in processable_segments.iter().enumerate() {
         if IMPORT_CANCELLED.load(Ordering::SeqCst) {
-            let _ = std::fs::remove_dir_all(&meeting_folder);
+            let _ = std::fs::remove_dir_all(meeting_folder);
             return Err(anyhow!("Import cancelled"));
         }
 
         let progress = 30 + ((i as f32 / processable_count.max(1) as f32) * 50.0) as u32;
         let segment_duration_sec = (segment.end_timestamp_ms - segment.start_timestamp_ms) / 1000.0;
         emit_progress(
-            &app,
+            app,
             "transcribing",
             progress,
             &format!(
@@ -624,54 +714,11 @@ async fn run_import<R: Runtime>(
 
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
-        let _ = std::fs::remove_dir_all(&meeting_folder);
+        let _ = std::fs::remove_dir_all(meeting_folder);
         return Err(anyhow!("Import cancelled"));
     }
 
-    emit_progress(&app, "saving", 85, "Creating meeting...");
-
-    // Create transcript segments
-    let segments = create_transcript_segments(&all_transcripts);
-
-    // Save to database
-    let app_state = app
-        .try_state::<AppState>()
-        .ok_or_else(|| anyhow!("App state not available"))?;
-
-    let meeting_id = create_meeting_with_transcripts(
-        app_state.db_manager.pool(),
-        &title,
-        &segments,
-        meeting_folder.to_string_lossy().to_string(),
-    )
-    .await?;
-
-    // Write transcripts.json and metadata.json to the meeting folder
-    emit_progress(&app, "saving", 90, "Writing transcript files...");
-
-    if let Err(e) = write_transcripts_json(&meeting_folder, &segments) {
-        warn!("Failed to write transcripts.json: {}", e);
-    }
-
-    if let Err(e) = write_import_metadata(
-        &meeting_folder,
-        &meeting_id,
-        &title,
-        duration_seconds,
-        &dest_filename,
-        "import",
-    ) {
-        warn!("Failed to write metadata.json: {}", e);
-    }
-
-    emit_progress(&app, "complete", 100, "Import complete");
-
-    Ok(ImportResult {
-        meeting_id,
-        title,
-        segments_count: segments.len(),
-        duration_seconds,
-    })
+    Ok(create_transcript_segments(&all_transcripts))
 }
 
 /// Emit progress event
@@ -720,8 +767,8 @@ async fn create_meeting_with_transcripts(
     // Insert transcripts
     for segment in segments {
         sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration, speaker)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&segment.id)
         .bind(&meeting_id)
@@ -730,6 +777,7 @@ async fn create_meeting_with_transcripts(
         .bind(segment.audio_start_time)
         .bind(segment.audio_end_time)
         .bind(segment.duration)
+        .bind(&segment.speaker)
         .execute(&mut *tx)
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
@@ -1182,6 +1230,7 @@ mod tests {
                 audio_start_time: Some(0.0),
                 audio_end_time: Some(1.5),
                 duration: Some(1.5),
+                speaker: None,
             },
             TranscriptSegment {
                 id: "t-2".to_string(),
@@ -1190,6 +1239,7 @@ mod tests {
                 audio_start_time: Some(2.0),
                 audio_end_time: Some(3.5),
                 duration: Some(1.5),
+                speaker: None,
             },
         ];
 

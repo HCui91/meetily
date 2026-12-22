@@ -1,0 +1,25 @@
+# Copy of https://github.com/emotechlab/silero-rs at 26a6460 (MIT), moved from
+# ort rc.10 to rc.15. Only one ort version can link per process, and
+# parakeet-rs needs rc.15. The caller now passes in the ONNX environment.
+[package]
+name = "silero"
+version = "0.1.0"
+repository = "https://github.com/emotechlab/Silero"
+readme = "README.md"
+license = "MIT"
+edition = "2021"
+
+[features]
+default = ["static-model", "audio_resampler"]
+static-model = []
+audio_resampler = ["dep:rubato"]
+serde = ["dep:serde"]
+
+[dependencies]
+anyhow = "1.0.86"
+ndarray = "0.17"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "api-22"] }
+rubato = { version = "0.16.0", optional = true }
+serde = { version = "1.0.208", features = ["derive"], optional = true }
+thiserror = "2.0.4"
+tracing = { version = "0.1.40", default-features = false, features = ["std"] }
