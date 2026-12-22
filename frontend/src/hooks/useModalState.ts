@@ -164,6 +164,29 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
     };
   }, [showModal]);
 
+  // Non-fatal warnings from server-hosted transcription (recording continues).
+  // The fixed toast id replaces an open warning instead of stacking new ones.
+  useEffect(() => {
+    let unlistenFn: (() => void) | undefined;
+    listen<{ provider: string; message: string }>('transcription-provider-warning', (event) => {
+      toast.warning('Transcription server problem', {
+        id: 'transcription-provider-warning',
+        description: event.payload.message,
+        duration: 8000,
+      });
+    })
+      .then((fn) => {
+        unlistenFn = fn;
+      })
+      .catch((error) => {
+        console.error('Failed to set up transcription-provider-warning listener:', error);
+      });
+
+    return () => {
+      unlistenFn?.();
+    };
+  }, []);
+
   // Listen for model download completion to auto-close modal
   useEffect(() => {
     const setupDownloadListeners = async () => {

@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { OPENAI_COMPATIBLE_PROVIDER } from '@/lib/transcription-model-readiness';
 
 export interface RawModelInfo {
   name: string;
@@ -8,10 +9,23 @@ export interface RawModelInfo {
 }
 
 export interface ModelOption {
-  provider: 'whisper' | 'parakeet';
+  provider: 'whisper' | 'parakeet' | typeof OPENAI_COMPATIBLE_PROVIDER;
   name: string;
   displayName: string;
+  /** Local model size; 0 for a server-hosted model */
   size_mb: number;
+}
+
+/** Menu label: local models show their size, server models do not. */
+export function modelOptionLabel(model: ModelOption): string {
+  return model.provider === OPENAI_COMPATIBLE_PROVIDER
+    ? model.displayName
+    : `${model.displayName} (${Math.round(model.size_mb)} MB)`;
+}
+
+interface OpenAICompatibleSttConfig {
+  endpoint: string;
+  model: string;
 }
 
 interface TranscriptModelConfig {
@@ -77,6 +91,21 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
       console.error('Failed to fetch Parakeet models:', err);
     }
 
+    // OpenAI-compatible server saved in Settings > Transcription
+    try {
+      const server = await invoke<OpenAICompatibleSttConfig | null>('openai_stt_get_config');
+      if (server?.endpoint && server.model) {
+        allModels.push({
+          provider: OPENAI_COMPATIBLE_PROVIDER,
+          name: server.model,
+          displayName: `🌐 OpenAI-compatible server: ${server.model}`,
+          size_mb: 0,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load OpenAI-compatible server settings:', err);
+    }
+
     setAvailableModels(allModels);
 
     // Set default model based on user's saved configuration
@@ -88,7 +117,8 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
     const configuredMatch = allModels.find(
       (m) =>
         (configuredProvider === 'localWhisper' && m.provider === 'whisper' && m.name === configuredModel) ||
-        (configuredProvider === 'parakeet' && m.provider === 'parakeet' && m.name === configuredModel)
+        (configuredProvider === 'parakeet' && m.provider === 'parakeet' && m.name === configuredModel) ||
+        (configuredProvider === OPENAI_COMPATIBLE_PROVIDER && m.provider === OPENAI_COMPATIBLE_PROVIDER)
     );
 
     // Only set default model if user hasn't manually selected one

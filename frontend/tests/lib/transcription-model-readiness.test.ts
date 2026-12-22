@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   getProviderCommands,
   hasDownloadingModel,
+  isRemoteProvider,
 } from '../../src/lib/transcription-model-readiness';
 
 describe('transcription model readiness', () => {
@@ -24,6 +25,13 @@ describe('transcription model readiness', () => {
 
   test('does not silently treat an unsupported provider as Parakeet', () => {
     expect(getProviderCommands('deepgram')).toBeNull();
+  });
+
+  test('treats the OpenAI-compatible server as remote, with no local model commands', () => {
+    expect(isRemoteProvider('openaiCompatible')).toBeTrue();
+    expect(getProviderCommands('openaiCompatible')).toBeNull();
+    expect(isRemoteProvider('parakeet')).toBeFalse();
+    expect(isRemoteProvider('localWhisper')).toBeFalse();
   });
 
   test('recognizes only active downloads', () => {
