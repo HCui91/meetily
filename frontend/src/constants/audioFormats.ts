@@ -4,10 +4,10 @@
  *
  * Includes:
  * - Native formats: MP4, M4A, WAV, MP3, FLAC, OGG, AAC
- * - FFmpeg-backed: MKV, WebM, WMA
+ * - FFmpeg-backed: Opus, MKV, WebM, WMA
  */
 export const AUDIO_EXTENSIONS = [
-  'mp4', 'm4a', 'wav', 'mp3', 'flac', 'ogg', 'aac', 'mkv', 'webm', 'wma'
+  'mp4', 'm4a', 'wav', 'mp3', 'flac', 'ogg', 'opus', 'aac', 'mkv', 'webm', 'wma'
 ] as const;
 
 export type AudioExtension = typeof AUDIO_EXTENSIONS[number];
@@ -26,6 +26,7 @@ export const AUDIO_FORMAT_DISPLAY_NAMES: Record<AudioExtension, string> = {
   mp3: 'MP3',
   flac: 'FLAC',
   ogg: 'OGG',
+  opus: 'Opus',
   aac: 'AAC',
   mkv: 'MKV',
   webm: 'WebM',
@@ -34,7 +35,7 @@ export const AUDIO_FORMAT_DISPLAY_NAMES: Record<AudioExtension, string> = {
 
 /**
  * Get comma-separated list for UI display
- * Example: "MP4, M4A, WAV, MP3, FLAC, OGG, AAC, MKV, WebM, WMA"
+ * Example: "MP4, M4A, WAV, MP3, FLAC, OGG, Opus, AAC, MKV, WebM, WMA"
  */
 export function getAudioFormatsDisplayList(): string {
   return AUDIO_EXTENSIONS.map(ext => AUDIO_FORMAT_DISPLAY_NAMES[ext]).join(', ');

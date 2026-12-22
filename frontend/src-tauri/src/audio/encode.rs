@@ -1,12 +1,63 @@
+use super::constants::RECORDING_OPUS_BITRATE;
 use super::ffmpeg::find_ffmpeg_path; // Correct path to encode module
 use super::AudioDevice;
+use once_cell::sync::Lazy;
 use std::io::Write;
 use std::sync::Arc;
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
 };
-use log::{debug, error};
+use log::{debug, error, info, warn};
+
+/// Whether the ffmpeg build has libopus. ffmpeg's built-in `opus` encoder
+/// is the fallback; it needs `-strict -2` and sounds a little worse.
+static HAS_LIBOPUS: Lazy<bool> = Lazy::new(|| {
+    let Some(ffmpeg_path) = find_ffmpeg_path() else {
+        return false;
+    };
+    let mut command = Command::new(ffmpeg_path);
+    command.args(["-hide_banner", "-encoders"]);
+    hide_console_window(&mut command);
+
+    let found = command
+        .output()
+        .map(|out| encoders_list_has_libopus(&String::from_utf8_lossy(&out.stdout)))
+        .unwrap_or(false);
+    if found {
+        info!("Recording encoder: libopus");
+    } else {
+        warn!("ffmpeg has no libopus; using its built-in Opus encoder");
+    }
+    found
+});
+
+fn encoders_list_has_libopus(list: &str) -> bool {
+    list.lines()
+        .any(|line| line.split_whitespace().nth(1) == Some("libopus"))
+}
+
+/// Hide console window on Windows to prevent CMD popup during recording
+fn hide_console_window(_command: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        _command.creation_flags(CREATE_NO_WINDOW);
+    }
+}
+
+/// ffmpeg output options for an Ogg Opus recording.
+fn opus_output_args(has_libopus: bool) -> Vec<&'static str> {
+    let mut args = if has_libopus {
+        vec!["-c:a", "libopus"]
+    } else {
+        vec!["-c:a", "opus", "-strict", "-2"]
+    };
+    // Opus runs at 48 kHz; resample here in case the input rate differs.
+    args.extend(["-b:a", RECORDING_OPUS_BITRATE, "-ar", "48000", "-f", "ogg"]);
+    args
+}
 
 pub struct AudioInput {
     pub data: Arc<Vec<f32>>,
@@ -33,40 +84,26 @@ pub fn encode_single_audio(
 
     debug!("Using FFmpeg at: {:?}", ffmpeg_path);
 
+    let sample_rate = sample_rate.to_string();
+    let channels = channels.to_string();
     let mut command = Command::new(ffmpeg_path);
     command
         .args([
             "-f",
             "f32le",
             "-ar",
-            &sample_rate.to_string(),
+            &sample_rate,
             "-ac",
-            &channels.to_string(),
+            &channels,
             "-i",
             "pipe:0",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k", // Increased from 64k for better audio quality (especially for speech)
-            "-profile:a",
-            "aac_low", // Use AAC-LC profile for better compatibility
-            "-movflags",
-            "+faststart", // Optimize for web streaming
-            "-f",
-            "mp4",
-            output_path.to_str().unwrap(),
         ])
+        .args(opus_output_args(*HAS_LIBOPUS))
+        .arg(output_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-
-    // Hide console window on Windows to prevent CMD popup during recording
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    hide_console_window(&mut command);
 
     debug!("FFmpeg command: {:?}", command);
 
@@ -99,4 +136,27 @@ pub fn encode_single_audio(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_libopus_in_encoder_list() {
+        let list = " A....D aac                  AAC (Advanced Audio Coding)\n A..X.D opus                 Opus\n A....D libopus              libopus Opus (codec opus)\n";
+        assert!(encoders_list_has_libopus(list));
+        assert!(!encoders_list_has_libopus(" A..X.D opus                 Opus\n"));
+    }
+
+    #[test]
+    fn opus_args_pick_encoder() {
+        let lib = opus_output_args(true);
+        assert_eq!(&lib[..2], &["-c:a", "libopus"]);
+        assert!(!lib.contains(&"-strict"));
+
+        let native = opus_output_args(false);
+        assert_eq!(&native[..4], &["-c:a", "opus", "-strict", "-2"]);
+        assert_eq!(native.last(), Some(&"ogg"));
+    }
 }
