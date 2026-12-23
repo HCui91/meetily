@@ -70,6 +70,17 @@ See [build and platform setup](docs/BUILDING.md), [development commands and debu
 - Report exactly what ran, observed results, the platform, and what remains untested. Never invent build, test, or hardware results.
 - Use synthetic or redacted reproduction data. Never share private recordings, transcripts, credentials, or unredacted logs and attachments.
 
+## Personal Fork Workflow
+
+This checkout is a personal fork. `origin` is the fork and `upstream` is `Zackriya-Solutions/meetily`. Personal changes, such as Opus recording and OpenAI-compatible transcription, stay in the fork and do not go upstream.
+
+- `main` is the personal build. It holds upstream plus personal changes.
+- Start each change on a short-lived branch from `main`. Merge it back with `git merge --no-ff` and a message like `Merge <branch>: <summary>`.
+- To take in upstream changes, run `git fetch upstream` and `git merge upstream/main` on `main`. Do not rebase `main` or force push it.
+- After an upstream merge, check that the updater is still off. `frontend/src-tauri/tauri.conf.json` keeps `createUpdaterArtifacts: false` and empty updater `endpoints`, and `frontend/src/services/updateService.ts` keeps `UPDATES_DISABLED = true`.
+- Use `git diff upstream/main main` to see all personal changes.
+- Never push to `upstream` or open PRs there unless the user asks.
+
 ## Issues, PRs, and Authorization
 
 - When preparing an issue or PR, read and follow [CONTRIBUTING.md](CONTRIBUTING.md) for duplicate searches, coordination with existing work, branch targets, review expectations, and submission requirements. Local-only edits and investigations do not require a GitHub duplicate search.
