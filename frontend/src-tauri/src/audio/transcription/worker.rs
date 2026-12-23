@@ -472,20 +472,44 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     result.is_partial,
                 )),
                 Err(error) => {
-                    let _ = app.emit(
-                        "transcription-error",
-                        &serde_json::json!({
-                            "error": error.to_string(),
-                            "userMessage": format!("Transcription failed: {}", error),
-                            "actionable": false,
-                            "phase": "active"
-                        }),
-                    );
+                    // Remote providers fail on single chunks (network, server
+                    // restarts). "transcription-error" would stop the recording,
+                    // so send a throttled, non-fatal warning instead.
+                    if matches!(error, TranscriptionError::EngineFailed(_))
+                        && should_emit_provider_warning()
+                    {
+                        let _ = app.emit(
+                            "transcription-provider-warning",
+                            &serde_json::json!({
+                                "provider": provider.provider_name(),
+                                "message": format!(
+                                    "Some speech could not be transcribed: {}",
+                                    error
+                                ),
+                            }),
+                        );
+                    }
                     Err(error)
                 }
             }
         }
     }
+}
+
+/// At most one provider warning per this many seconds.
+const PROVIDER_WARNING_INTERVAL_SECS: u64 = 20;
+static LAST_PROVIDER_WARNING_SECS: AtomicU64 = AtomicU64::new(0);
+
+fn should_emit_provider_warning() -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let last = LAST_PROVIDER_WARNING_SECS.load(Ordering::Relaxed);
+    now.saturating_sub(last) >= PROVIDER_WARNING_INTERVAL_SECS
+        && LAST_PROVIDER_WARNING_SECS
+            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
 }
 
 /// Format current timestamp (wall-clock time)
